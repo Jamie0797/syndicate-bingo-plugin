@@ -44,6 +44,28 @@ public interface SyndicateBingoConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(
+		keyName = "popups",
+		name = "Popups",
+		description = "Show a popup (like the collection log one) when a drop completes or progresses a tile",
+		position = 4
+	)
+	default boolean popups()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "chatLines",
+		name = "Chat messages for drops",
+		description = "Also post a chat line for each tile drop and when it is saved on the bingo site",
+		position = 5
+	)
+	default boolean chatLines()
+	{
+		return false;
+	}
+
 	@ConfigSection(
 		name = "Advanced",
 		description = "Settings most players never need",

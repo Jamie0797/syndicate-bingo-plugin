@@ -66,13 +66,39 @@ class DropSender
 		long nextAttemptMs;
 	}
 
-	/** Tiles a player's team has completed in one event (from the site). */
+	/** The player's own team in one event (from the site). Never other teams. */
 	@Data
 	static class Progress
 	{
 		String slug;
 		String team;
 		List<Integer> done;
+		List<String> members;
+		int score;
+		int maxScore;
+		List<TeamTile> tiles;
+	}
+
+	@Data
+	static class TeamTile
+	{
+		int id;
+		String name;
+		int points;
+		int needed;
+		int progress;
+		boolean done;
+		List<String> counts;
+		List<TeamDrop> drops;
+	}
+
+	@Data
+	static class TeamDrop
+	{
+		String rsn;
+		String item;
+		int qty;
+		String at;
 	}
 
 	@Data
@@ -89,6 +115,8 @@ class DropSender
 
 	/** Where chat lines go (the plugin posts them on the client thread). */
 	private Consumer<String> chat = s -> { };
+	/** Told when a drop is saved (the plugin decides whether to say so in chat). */
+	private Consumer<Drop> saved = d -> { };
 	/** Where team progress goes when the site reports it. */
 	private Consumer<Progress> progress = p -> { };
 
@@ -103,6 +131,11 @@ class DropSender
 	void setChat(Consumer<String> chat)
 	{
 		this.chat = chat;
+	}
+
+	void setSavedListener(Consumer<Drop> saved)
+	{
+		this.saved = saved;
 	}
 
 	void setProgressListener(Consumer<Progress> progress)
@@ -254,7 +287,7 @@ class DropSender
 				{
 					if (r.isSuccessful())
 					{
-						chat.accept(drop.item + " saved on the bingo site.");
+						saved.accept(drop);
 						DropReply reply = readReply(r);
 						if (reply.progress != null && reply.progress.done != null)
 						{

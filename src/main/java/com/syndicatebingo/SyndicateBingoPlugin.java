@@ -8,6 +8,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -43,7 +47,10 @@ import net.runelite.client.game.ItemStack;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.loottracker.LootReceived;
+import javax.swing.SwingUtilities;
+import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
+import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.ImageCapture;
 import net.runelite.client.util.ImageUtil;
@@ -129,6 +136,19 @@ public class SyndicateBingoPlugin extends Plugin
 	@Inject
 	private DropSender sender;
 
+	@Inject
+	private BingoPopupOverlay popups;
+
+	@Inject
+	private ClientToolbar clientToolbar;
+
+	private BingoPanel panel;
+	private NavigationButton navButton;
+	/** Latest team progress from the site (own team only). */
+	private volatile DropSender.Progress teamProgress;
+	/** Quantities added locally to set tiles since the last progress from the site. */
+	private final Map<Integer, Integer> localAdded = new HashMap<>();
+
 	@Getter
 	private volatile BingoBoard board;
 	@Getter
@@ -168,7 +188,23 @@ public class SyndicateBingoPlugin extends Plugin
 	protected void startUp() throws Exception
 	{
 		overlayManager.add(overlay);
+		overlayManager.add(popups);
+		panel = new BingoPanel(this::refreshProgress);
+		navButton = NavigationButton.builder()
+			.tooltip("Syndicate Bingo")
+			.icon(icon())
+			.priority(8)
+			.panel(panel)
+			.build();
+		clientToolbar.addNavigation(navButton);
 		sender.setChat(pendingChat::add);
+		sender.setSavedListener(d ->
+		{
+			if (config.chatLines())
+			{
+				pendingChat.add(d.getItem() + " saved on the bingo site.");
+			}
+		});
 		sender.setProgressListener(this::progressReceived);
 		if (config.connect())
 		{
@@ -180,6 +216,11 @@ public class SyndicateBingoPlugin extends Plugin
 	protected void shutDown() throws Exception
 	{
 		overlayManager.remove(overlay);
+		overlayManager.remove(popups);
+		popups.clear();
+		clientToolbar.removeNavigation(navButton);
+		teamProgress = null;
+		localAdded.clear();
 		board = null;
 		status = Status.OFF;
 		pendingChat.clear();
@@ -211,7 +252,30 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			board = null;
 			status = Status.OFF;
+			teamProgress = null;
+			SwingUtilities.invokeLater(() -> panel.showMessage(
+				"Turn on 'Connect to Syndicate Bingo' in the plugin settings to see your team's board."));
 		}
+	}
+
+	/** Re-read team progress on the next tick (sidebar Refresh button). */
+	private void refreshProgress()
+	{
+		lastProgressMs = 0;
+	}
+
+	private static java.awt.image.BufferedImage icon()
+	{
+		java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = img.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setColor(new Color(0x9B, 0x1C, 0x2E));
+		g.fillRoundRect(0, 0, 16, 16, 4, 4);
+		g.setColor(Color.WHITE);
+		g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+		g.drawString("B", 4, 13);
+		g.dispose();
+		return img;
 	}
 
 	private void connect()
@@ -285,6 +349,14 @@ public class SyndicateBingoPlugin extends Plugin
 		}
 		board = b;
 		status = b == null ? Status.NO_EVENT : Status.READY;
+		if (b == null)
+		{
+			SwingUtilities.invokeLater(() -> panel.showMessage("No bingo is scheduled right now."));
+		}
+		else if (teamProgress == null)
+		{
+			SwingUtilities.invokeLater(() -> panel.showMessage("Loading your team's board..."));
+		}
 		if (announceNextFetch)
 		{
 			announceNextFetch = false;
@@ -379,7 +451,7 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			int id = itemManager.canonicalize(stack.getId());
 			String name = itemManager.getItemComposition(id).getName();
-			flag(name, stack.getQuantity(), false, false);
+			flag(name, stack.getQuantity(), false, false, id);
 		}
 	}
 
@@ -406,7 +478,7 @@ public class SyndicateBingoPlugin extends Plugin
 			{
 				petNameWait = -1;
 			}
-			flag(item, 1, pet, true);
+			flag(item, 1, pet, true, -1);
 		}
 	}
 
@@ -520,8 +592,59 @@ public class SyndicateBingoPlugin extends Plugin
 
 	private void progressReceived(DropSender.Progress p)
 	{
+		DropSender.Progress previous = teamProgress;
+		// Teammates' completions since the last check (not on the first load).
+		if (previous != null && previous.getTiles() != null && p.getTiles() != null
+			&& p.getSlug() != null && p.getSlug().equals(previous.getSlug()))
+		{
+			Set<Integer> before = new HashSet<>(previous.getDone());
+			Set<Integer> mine = p.getSlug().equals(doneSlug) ? doneTiles : Collections.emptySet();
+			for (DropSender.TeamTile t : p.getTiles())
+			{
+				if (t.isDone() && !before.contains(t.getId()) && !mine.contains(t.getId()) && !t.getDrops().isEmpty())
+				{
+					String who = t.getDrops().get(t.getDrops().size() - 1).getRsn();
+					popup(who + " completed tile " + t.getId(), t.getName(), null, -1);
+				}
+			}
+		}
+		teamProgress = p;
+		synchronized (localAdded)
+		{
+			localAdded.clear();
+		}
 		doneSlug = p.getSlug();
 		doneTiles = new HashSet<>(p.getDone());
+		SwingUtilities.invokeLater(() -> panel.update(p));
+	}
+
+	private void popup(String title, String text, java.awt.image.BufferedImage icon, float progress)
+	{
+		if (config.popups())
+		{
+			popups.show(new BingoPopupOverlay.Popup(title, text, icon, progress));
+		}
+	}
+
+	/** Team progress of a set tile: last known from the site plus what this client added since. */
+	private int teamCount(BingoBoard.Tile t)
+	{
+		int known = 0;
+		DropSender.Progress p = teamProgress;
+		if (p != null && p.getTiles() != null)
+		{
+			for (DropSender.TeamTile x : p.getTiles())
+			{
+				if (x.getId() == t.getId())
+				{
+					known = x.getProgress();
+				}
+			}
+		}
+		synchronized (localAdded)
+		{
+			return known + localAdded.getOrDefault(t.getId(), 0);
+		}
 	}
 
 	private boolean tileDone(BingoBoard b, BingoBoard.Tile t)
@@ -548,7 +671,7 @@ public class SyndicateBingoPlugin extends Plugin
 		return !want.isEmpty() && want.equals(BingoBoard.norm(itemName));
 	}
 
-	private void flag(String itemName, int quantity, boolean isPet, boolean fromCollectionLog)
+	private void flag(String itemName, int quantity, boolean isPet, boolean fromCollectionLog, int itemId)
 	{
 		List<String> labels = new ArrayList<>();
 		if (isTestItem(config.testItem(), itemName))
@@ -588,8 +711,44 @@ public class SyndicateBingoPlugin extends Plugin
 		same.put(key, tick);
 
 		String item = (quantity > 1 ? quantity + " x " : "") + itemName;
-		announce(item + " counts for " + String.join(" and ", labels) + "."
-			+ (config.screenshots() ? " Screenshot taken." : ""), itemName);
+		if (config.chatLines())
+		{
+			announce(item + " counts for " + String.join(" and ", labels) + "."
+				+ (config.screenshots() ? " Screenshot taken." : ""), itemName);
+		}
+		else
+		{
+			scheduleScreenshot(itemName);
+		}
+
+		java.awt.image.BufferedImage icon = itemId > 0 ? itemManager.getImage(itemId, quantity, quantity > 1) : null;
+		if (open.isEmpty())
+		{
+			popup("Syndicate Bingo test", item + " counts for the TEST tile", icon, -1);
+		}
+		for (BingoBoard.Tile t : open)
+		{
+			if (t.getNeeded() <= 1)
+			{
+				popup("Bingo tile " + t.getId() + " complete!", t.getName(), icon, -1);
+				continue;
+			}
+			int count;
+			synchronized (localAdded)
+			{
+				localAdded.merge(t.getId(), quantity, Integer::sum);
+			}
+			count = teamCount(t);
+			if (count >= t.getNeeded())
+			{
+				popup("Bingo tile " + t.getId() + " complete!", t.getName(), icon, -1);
+				markDone(b, t);
+			}
+			else
+			{
+				popup("Bingo tile " + t.getId(), t.getName() + ": " + count + " / " + t.getNeeded(), icon, count / (float) t.getNeeded());
+			}
+		}
 
 		// Real board drops go to the site (the test item never does).
 		Player me = client.getLocalPlayer();
@@ -613,6 +772,16 @@ public class SyndicateBingoPlugin extends Plugin
 			{
 				sender.send(drop);
 			}
+		}
+	}
+
+	/** Schedules a screenshot for this drop unless one is already pending. */
+	private void scheduleScreenshot(String label)
+	{
+		if (config.screenshots() && screenshotIn < 0)
+		{
+			screenshotName = "Bingo " + label.replaceAll("[^A-Za-z0-9 '()-]", "") + " " + FILE_TIME.format(Instant.now());
+			screenshotIn = SCREENSHOT_DELAY_TICKS;
 		}
 	}
 
