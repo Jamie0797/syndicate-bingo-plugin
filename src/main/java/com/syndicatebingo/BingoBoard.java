@@ -20,6 +20,8 @@ class BingoBoard
 	private String name;
 	private String start;
 	private String end;
+	/** Sent by the site only while the event is running; empty otherwise. */
+	private String codeword;
 	private List<Tile> tiles = new ArrayList<>();
 
 	@Data
@@ -83,14 +85,36 @@ class BingoBoard
 	 */
 	boolean isRunning(Instant now)
 	{
+		Instant s = startInstant();
+		Instant e = endInstant();
+		return s != null && e != null && !now.isBefore(s) && now.isBefore(e);
+	}
+
+	boolean hasEnded(Instant now)
+	{
+		Instant e = endInstant();
+		return e != null && !now.isBefore(e);
+	}
+
+	Instant startInstant()
+	{
+		return parse(start);
+	}
+
+	Instant endInstant()
+	{
+		return parse(end);
+	}
+
+	private static Instant parse(String iso)
+	{
 		try
 		{
-			return start != null && end != null
-				&& !now.isBefore(Instant.parse(start)) && now.isBefore(Instant.parse(end));
+			return iso == null ? null : Instant.parse(iso);
 		}
 		catch (DateTimeParseException e)
 		{
-			return false;
+			return null;
 		}
 	}
 }

@@ -54,6 +54,24 @@ public class BingoBoardTest
 	}
 
 	@Test
+	public void connectedMessageDependsOnTime()
+	{
+		assertEquals("Connected to Test (4 tiles). Starts 29 Nov 18:00 UTC. The codeword appears on screen when it starts.",
+			SyndicateBingoPlugin.connectedMessage(board, Instant.parse("2026-11-26T12:00:00Z")));
+		assertTrue(SyndicateBingoPlugin.connectedMessage(board, Instant.parse("2026-11-30T12:00:00Z")).endsWith("The event is live."));
+		assertTrue(SyndicateBingoPlugin.connectedMessage(board, Instant.parse("2026-12-07T12:00:00Z")).endsWith("has finished."));
+		assertEquals("Connected. No bingo is scheduled right now.", SyndicateBingoPlugin.connectedMessage(null, Instant.now()));
+	}
+
+	@Test
+	public void codewordComesFromServer()
+	{
+		BingoBoard live = new Gson().fromJson(JSON.replace("\"tiles\":[", "\"codeword\":\"Dragonfire\",\"tiles\":["), BingoBoard.class);
+		assertEquals("Dragonfire", live.getCodeword());
+		assertEquals(null, board.getCodeword());
+	}
+
+	@Test
 	public void testItemSetting()
 	{
 		assertTrue(SyndicateBingoPlugin.isTestItem("Bones", "bones"));

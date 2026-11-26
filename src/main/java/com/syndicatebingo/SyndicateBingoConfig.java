@@ -11,33 +11,22 @@ public interface SyndicateBingoConfig extends Config
 	String GROUP = "syndicatebingo";
 
 	@ConfigItem(
-		keyName = "syncBoard",
-		name = "Download bingo board",
-		description = "Download the current Syndicate bingo tile list so drops that count can be flagged",
+		keyName = "connect",
+		name = "Connect to Syndicate Bingo",
+		description = "Turn on to take part: gets the bingo tiles and the event codeword from the Syndicate Bingo site",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
 		position = 1
 	)
-	default boolean syncBoard()
+	default boolean connect()
 	{
 		return false;
 	}
 
 	@ConfigItem(
-		keyName = "codeword",
-		name = "Event codeword",
-		description = "The codeword announced for the event. It is shown on screen so it appears in every screenshot",
-		position = 2
-	)
-	default String codeword()
-	{
-		return "";
-	}
-
-	@ConfigItem(
 		keyName = "showOverlay",
 		name = "Show codeword overlay",
-		description = "Show the codeword, your name and the UTC date and time on screen",
-		position = 3
+		description = "During the event, show the codeword, your name and the UTC date and time on screen so every screenshot carries them",
+		position = 2
 	)
 	default boolean showOverlay()
 	{
@@ -48,39 +37,52 @@ public interface SyndicateBingoConfig extends Config
 		keyName = "screenshots",
 		name = "Screenshot tile drops",
 		description = "Take a screenshot automatically when you get a drop that counts for a tile",
-		position = 4
+		position = 3
 	)
 	default boolean screenshots()
 	{
 		return true;
 	}
 
+	@ConfigSection(
+		name = "Advanced",
+		description = "Settings most players never need",
+		position = 10,
+		closedByDefault = true
+	)
+	String advancedSection = "advanced";
+
+	@ConfigItem(
+		keyName = "codeword",
+		name = "Codeword override",
+		description = "Only needed if you are not connected. Normally the codeword appears by itself when the event starts",
+		position = 11,
+		section = advancedSection
+	)
+	default String codeword()
+	{
+		return "";
+	}
+
 	@ConfigItem(
 		keyName = "onlyDuringEvent",
 		name = "Only during the event",
 		description = "Only flag drops between the event's start and end. Turn off to test outside the event",
-		position = 5
+		position = 12,
+		section = advancedSection
 	)
 	default boolean onlyDuringEvent()
 	{
 		return true;
 	}
 
-	@ConfigSection(
-		name = "Testing",
-		description = "Try the plugin with an everyday item instead of waiting for a real tile drop",
-		position = 10,
-		closedByDefault = true
-	)
-	String testingSection = "testing";
-
 	@ConfigItem(
 		keyName = "testItem",
 		name = "Test item",
 		description = "Treat this item (for example Bones) as if it counted for a tile, to test the chat line and screenshot."
-			+ " Works without the board download and outside the event. Leave empty normally",
-		position = 11,
-		section = testingSection
+			+ " Works without connecting and outside the event. Leave empty normally",
+		position = 13,
+		section = advancedSection
 	)
 	default String testItem()
 	{

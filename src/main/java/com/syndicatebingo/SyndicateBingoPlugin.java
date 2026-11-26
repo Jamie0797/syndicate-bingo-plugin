@@ -11,13 +11,19 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.chat.ChatMessageBuilder;
@@ -62,7 +68,24 @@ public class SyndicateBingoPlugin extends Plugin
 	private static final int PET_NAME_WAIT_TICKS = 8;
 	/** The same item seen as loot and as a new collection log slot is one drop. */
 	private static final int SAME_DROP_TICKS = 10;
+	/** How often the board is re-read while connected (it is small and cached by the site). */
+	private static final long REFRESH_MS = 10 * 60 * 1000L;
+	/** Faster re-read while waiting for something: a failed download, or the codeword at the start. */
+	private static final long RETRY_MS = 60 * 1000L;
+	static final DateTimeFormatter START_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC);
 	private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss").withZone(ZoneOffset.UTC);
+
+	enum Status
+	{
+		/** "Connect to Syndicate Bingo" is off. */
+		OFF,
+		CONNECTING,
+		/** Connected, but no bingo is scheduled on the site. */
+		NO_EVENT,
+		/** The site could not be reached; retrying. */
+		FAILED,
+		READY
+	}
 
 	@Inject
 	private Client client;
@@ -97,7 +120,17 @@ public class SyndicateBingoPlugin extends Plugin
 	@Inject
 	private ScheduledExecutorService executor;
 
+	@Getter
 	private volatile BingoBoard board;
+	@Getter
+	private volatile Status status = Status.OFF;
+	private volatile boolean fetching;
+	private volatile long lastFetchMs;
+	/** Tell the player the outcome of the next download (set when they connect). */
+	private volatile boolean announceNextFetch;
+	/** Chat lines produced off the client thread, posted on the next tick once logged in. */
+	private final Queue<String> pendingChat = new ConcurrentLinkedQueue<>();
+	private boolean remindedToConnect;
 
 	/** Countdown (ticks) until the pending screenshot; -1 = none. */
 	private int screenshotIn = -1;
@@ -114,9 +147,9 @@ public class SyndicateBingoPlugin extends Plugin
 	protected void startUp() throws Exception
 	{
 		overlayManager.add(overlay);
-		if (config.syncBoard())
+		if (config.connect())
 		{
-			fetchBoard();
+			connect();
 		}
 	}
 
@@ -125,6 +158,9 @@ public class SyndicateBingoPlugin extends Plugin
 	{
 		overlayManager.remove(overlay);
 		board = null;
+		status = Status.OFF;
+		pendingChat.clear();
+		remindedToConnect = false;
 		screenshotIn = -1;
 		petNameWait = -1;
 		recentlyFlagged.clear();
@@ -133,22 +169,36 @@ public class SyndicateBingoPlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!SyndicateBingoConfig.GROUP.equals(event.getGroup()) || !"syncBoard".equals(event.getKey()))
+		if (!SyndicateBingoConfig.GROUP.equals(event.getGroup()) || !"connect".equals(event.getKey()))
 		{
 			return;
 		}
-		if (config.syncBoard())
+		if (config.connect())
 		{
-			fetchBoard();
+			connect();
 		}
 		else
 		{
 			board = null;
+			status = Status.OFF;
 		}
+	}
+
+	private void connect()
+	{
+		status = Status.CONNECTING;
+		announceNextFetch = true;
+		fetchBoard();
 	}
 
 	private void fetchBoard()
 	{
+		if (fetching)
+		{
+			return;
+		}
+		fetching = true;
+		lastFetchMs = System.currentTimeMillis();
 		Request request = new Request.Builder().url(BOARD_URL).build();
 		okHttpClient.newCall(request).enqueue(new Callback()
 		{
@@ -156,6 +206,7 @@ public class SyndicateBingoPlugin extends Plugin
 			public void onFailure(Call call, IOException e)
 			{
 				log.debug("Bingo board download failed", e);
+				failed();
 			}
 
 			@Override
@@ -163,24 +214,108 @@ public class SyndicateBingoPlugin extends Plugin
 			{
 				try (ResponseBody body = response.body())
 				{
+					if (response.code() == 404)
+					{
+						// The site is up but no bingo is scheduled.
+						loaded(null);
+						return;
+					}
 					if (!response.isSuccessful() || body == null)
 					{
 						log.debug("Bingo board download returned {}", response.code());
+						failed();
 						return;
 					}
 					BingoBoard b = gson.fromJson(body.charStream(), BingoBoard.class);
-					if (b != null && b.getTiles() != null && !b.getTiles().isEmpty())
+					if (b == null || b.getTiles() == null || b.getTiles().isEmpty())
 					{
-						board = b;
-						log.debug("Loaded bingo board '{}' with {} tiles", b.getName(), b.getTiles().size());
+						failed();
+						return;
 					}
+					log.debug("Loaded bingo board '{}' with {} tiles", b.getName(), b.getTiles().size());
+					loaded(b);
 				}
 				catch (Exception e)
 				{
 					log.debug("Bingo board could not be read", e);
+					failed();
 				}
 			}
 		});
+	}
+
+	private void loaded(BingoBoard b)
+	{
+		fetching = false;
+		if (!config.connect())
+		{
+			return; // switched off while the download was in flight
+		}
+		board = b;
+		status = b == null ? Status.NO_EVENT : Status.READY;
+		if (announceNextFetch)
+		{
+			announceNextFetch = false;
+			pendingChat.add(connectedMessage(b, Instant.now()));
+		}
+	}
+
+	private void failed()
+	{
+		fetching = false;
+		if (!config.connect())
+		{
+			return;
+		}
+		if (board == null)
+		{
+			status = Status.FAILED;
+		}
+		if (announceNextFetch)
+		{
+			announceNextFetch = false;
+			pendingChat.add("Could not reach the bingo site. It will keep trying in the background.");
+		}
+	}
+
+	static String connectedMessage(BingoBoard b, Instant now)
+	{
+		if (b == null)
+		{
+			return "Connected. No bingo is scheduled right now.";
+		}
+		String base = "Connected to " + b.getName() + " (" + b.getTiles().size() + " tiles). ";
+		if (b.isRunning(now))
+		{
+			return base + "The event is live.";
+		}
+		if (b.hasEnded(now))
+		{
+			return base + "This event has finished.";
+		}
+		Instant start = b.startInstant();
+		return base + (start == null ? "" : "Starts " + START_TIME.format(start) + ". The codeword appears on screen when it starts.");
+	}
+
+	/** The codeword to show: the site's during the event, else the player's own override. */
+	String codeword()
+	{
+		BingoBoard b = board;
+		if (b != null && b.getCodeword() != null && !b.getCodeword().trim().isEmpty())
+		{
+			return b.getCodeword().trim();
+		}
+		return config.codeword().trim();
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event)
+	{
+		if (event.getGameState() == GameState.LOGGED_IN && !config.connect() && !remindedToConnect)
+		{
+			remindedToConnect = true;
+			pendingChat.add("Not connected. To take part, turn on 'Connect to Syndicate Bingo' in this plugin's settings.");
+		}
 	}
 
 	@Subscribe
@@ -250,6 +385,27 @@ public class SyndicateBingoPlugin extends Plugin
 	public void onGameTick(GameTick event)
 	{
 		tick++;
+
+		if (client.getGameState() == GameState.LOGGED_IN)
+		{
+			for (String line = pendingChat.poll(); line != null; line = pendingChat.poll())
+			{
+				announce(line, null);
+			}
+		}
+
+		if (config.connect() && !fetching)
+		{
+			// Re-read now and then so board changes and the codeword arrive without
+			// a restart; sooner while waiting for the codeword or after a failure.
+			BingoBoard b = board;
+			boolean waiting = status == Status.FAILED || status == Status.CONNECTING
+				|| (b != null && b.isRunning(Instant.now()) && (b.getCodeword() == null || b.getCodeword().isEmpty()));
+			if (System.currentTimeMillis() - lastFetchMs > (waiting ? RETRY_MS : REFRESH_MS))
+			{
+				fetchBoard();
+			}
+		}
 
 		if (petNameWait > 0)
 		{
@@ -337,6 +493,7 @@ public class SyndicateBingoPlugin extends Plugin
 		announce(item + " counts for " + String.join(" and ", labels) + ". Screenshot taken.", itemName);
 	}
 
+	/** Posts a chat line; with a screenshot label, also schedules a screenshot. */
 	private void announce(String text, String screenshotLabel)
 	{
 		String message = new ChatMessageBuilder()
@@ -350,7 +507,7 @@ public class SyndicateBingoPlugin extends Plugin
 			.runeLiteFormattedMessage(message)
 			.build());
 
-		if (config.screenshots())
+		if (screenshotLabel != null && config.screenshots())
 		{
 			screenshotName = "Bingo " + screenshotLabel.replaceAll("[^A-Za-z0-9 '()-]", "") + " " + FILE_TIME.format(Instant.now());
 			screenshotIn = SCREENSHOT_DELAY_TICKS;

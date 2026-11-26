@@ -3,6 +3,7 @@ package com.syndicatebingo;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -16,21 +17,26 @@ import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.TitleComponent;
 
 /**
- * Codeword + UTC clock, so every screenshot carries proof of when it was taken.
+ * During the event: codeword + player + UTC clock, so every screenshot carries proof
+ * of who and when. Otherwise a small status line (not connected, starts at...), or nothing.
  */
 class BingoOverlay extends OverlayPanel
 {
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd MMM yyyy  HH:mm:ss 'UTC'", Locale.ENGLISH);
 	private static final Color CRIMSON = new Color(0xE0, 0x2A, 0x45);
+	private static final Color RED = new Color(0xFF, 0x5A, 0x5A);
+	private static final Color ORANGE = new Color(0xF0, 0xA0, 0x32);
 
 	private final Client client;
 	private final SyndicateBingoConfig config;
+	private final SyndicateBingoPlugin plugin;
 
 	@Inject
-	BingoOverlay(Client client, SyndicateBingoConfig config)
+	BingoOverlay(Client client, SyndicateBingoConfig config, SyndicateBingoPlugin plugin)
 	{
 		this.client = client;
 		this.config = config;
+		this.plugin = plugin;
 		setPosition(OverlayPosition.TOP_LEFT);
 	}
 
@@ -42,21 +48,64 @@ class BingoOverlay extends OverlayPanel
 			return null;
 		}
 
-		String code = config.codeword().trim();
-		panelComponent.getChildren().add(TitleComponent.builder().text("Syndicate Bingo").color(CRIMSON).build());
-		panelComponent.getChildren().add(LineComponent.builder()
-			.left("Codeword")
-			.right(code.isEmpty() ? "not set" : code)
-			.rightColor(code.isEmpty() ? Color.GRAY : Color.YELLOW)
-			.build());
-		Player me = client.getLocalPlayer();
-		if (me != null && me.getName() != null)
+		BingoBoard board = plugin.getBoard();
+		Instant now = Instant.now();
+		boolean running = board != null && board.isRunning(now);
+		String code = plugin.codeword();
+		// A typed-in codeword means the player wants the proof panel regardless.
+		boolean proofPanel = running || !config.codeword().trim().isEmpty();
+
+		String statusText = null;
+		Color statusColor = Color.GRAY;
+		switch (plugin.getStatus())
 		{
-			panelComponent.getChildren().add(LineComponent.builder().left("Player").right(me.getName()).build());
+			case OFF:
+				statusText = "Not connected: turn on Connect in the plugin settings";
+				statusColor = RED;
+				break;
+			case CONNECTING:
+				statusText = "Connecting...";
+				break;
+			case FAILED:
+				statusText = "Cannot reach the bingo site, retrying";
+				statusColor = ORANGE;
+				break;
+			case NO_EVENT:
+				break;
+			case READY:
+				if (!running && !board.hasEnded(now) && board.startInstant() != null)
+				{
+					statusText = board.getName() + " starts " + SyndicateBingoPlugin.START_TIME.format(board.startInstant());
+				}
+				break;
 		}
-		panelComponent.getChildren().add(LineComponent.builder()
-			.left(TIME.format(ZonedDateTime.now(ZoneOffset.UTC)))
-			.build());
+
+		if (!proofPanel && statusText == null)
+		{
+			return null; // connected, nothing on: stay out of the way
+		}
+
+		panelComponent.getChildren().add(TitleComponent.builder().text("Syndicate Bingo").color(CRIMSON).build());
+		if (statusText != null)
+		{
+			panelComponent.getChildren().add(LineComponent.builder().left(statusText).leftColor(statusColor).build());
+		}
+		if (proofPanel)
+		{
+			panelComponent.getChildren().add(LineComponent.builder()
+				.left("Codeword")
+				.right(code.isEmpty() ? "not set yet" : code)
+				.rightColor(code.isEmpty() ? Color.GRAY : Color.YELLOW)
+				.build());
+			Player me = client.getLocalPlayer();
+			if (me != null && me.getName() != null)
+			{
+				panelComponent.getChildren().add(LineComponent.builder().left("Player").right(me.getName()).build());
+			}
+			panelComponent.getChildren().add(LineComponent.builder()
+				.left(TIME.format(ZonedDateTime.now(ZoneOffset.UTC)))
+				.build());
+		}
 		return super.render(graphics);
 	}
 }
