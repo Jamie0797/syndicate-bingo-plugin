@@ -83,6 +83,8 @@ class DropSender
 	static class TeamTile
 	{
 		int id;
+		/** Item id drawn for the tile; 0 = none. */
+		int icon;
 		String name;
 		int points;
 		int needed;

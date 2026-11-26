@@ -28,6 +28,8 @@ class BingoBoard
 	static class Tile
 	{
 		private int id;
+		/** Item id drawn for the tile; 0 = none. */
+		private int icon;
 		private String name;
 		private int points;
 		private int needed = 1;

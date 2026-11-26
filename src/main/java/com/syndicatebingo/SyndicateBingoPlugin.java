@@ -189,7 +189,7 @@ public class SyndicateBingoPlugin extends Plugin
 	{
 		overlayManager.add(overlay);
 		overlayManager.add(popups);
-		panel = new BingoPanel(this::refreshProgress);
+		panel = new BingoPanel(this::refreshProgress, itemManager::getImage);
 		navButton = NavigationButton.builder()
 			.tooltip("Syndicate Bingo")
 			.icon(icon())
@@ -604,7 +604,8 @@ public class SyndicateBingoPlugin extends Plugin
 				if (t.isDone() && !before.contains(t.getId()) && !mine.contains(t.getId()) && !t.getDrops().isEmpty())
 				{
 					String who = t.getDrops().get(t.getDrops().size() - 1).getRsn();
-					popup(BingoPopupOverlay.Kind.TEAMMATE, who + " completed a tile", t.getName(), t.getId(), null, 0, 0, t.getPoints());
+					popup(BingoPopupOverlay.Kind.TEAMMATE, who + " completed a tile", t.getName(), t.getId(),
+						t.getIcon() > 0 ? itemManager.getImage(t.getIcon()) : null, 0, 0, t.getPoints());
 				}
 			}
 		}
@@ -729,9 +730,12 @@ public class SyndicateBingoPlugin extends Plugin
 		}
 		for (BingoBoard.Tile t : open)
 		{
+			// Collection log lines have no item id; fall back to the tile's own icon.
+			java.awt.image.BufferedImage tileIcon = icon != null ? icon
+				: t.getIcon() > 0 ? itemManager.getImage(t.getIcon()) : null;
 			if (t.getNeeded() <= 1)
 			{
-				popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", t.getName(), t.getId(), icon, 0, 0, t.getPoints());
+				popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", t.getName(), t.getId(), tileIcon, 0, 0, t.getPoints());
 				continue;
 			}
 			int count;
@@ -742,12 +746,12 @@ public class SyndicateBingoPlugin extends Plugin
 			count = teamCount(t);
 			if (count >= t.getNeeded())
 			{
-				popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", t.getName(), t.getId(), icon, 0, 0, t.getPoints());
+				popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", t.getName(), t.getId(), tileIcon, 0, 0, t.getPoints());
 				markDone(b, t);
 			}
 			else
 			{
-				popup(BingoPopupOverlay.Kind.PROGRESS, "Tile progress", t.getName(), t.getId(), icon, count, t.getNeeded(), t.getPoints());
+				popup(BingoPopupOverlay.Kind.PROGRESS, "Tile progress", t.getName(), t.getId(), tileIcon, count, t.getNeeded(), t.getPoints());
 			}
 		}
 
