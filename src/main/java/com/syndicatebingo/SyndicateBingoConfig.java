@@ -88,4 +88,32 @@ public interface SyndicateBingoConfig extends Config
 	{
 		return "";
 	}
+
+	@ConfigItem(
+		keyName = "practiceBoard",
+		name = "Practice board",
+		description = "Use the practice bingo (everyday items such as Bones and Feathers) instead of the real one. For testing only",
+		position = 14,
+		section = advancedSection
+	)
+	default boolean practiceBoard()
+	{
+		return false;
+	}
+
+	/**
+	 * Random secret made on first connect. The site links your RSN to it, so only
+	 * this install can send drops for your name. Never shown.
+	 */
+	@ConfigItem(
+		keyName = "installKey",
+		name = "",
+		description = "",
+		hidden = true,
+		secret = true
+	)
+	default String installKey()
+	{
+		return "";
+	}
 }

@@ -2,6 +2,7 @@ package com.syndicatebingo;
 
 import com.google.gson.Gson;
 import com.google.inject.Provides;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -22,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.Player;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
@@ -59,7 +61,8 @@ import okhttp3.ResponseBody;
 )
 public class SyndicateBingoPlugin extends Plugin
 {
-	static final String BOARD_URL = "https://syndicate-bingo.netlify.app/api/board";
+	/** The event the practice board setting points at (a test event on the site). */
+	static final String PRACTICE_EVENT = "test-lab";
 
 	private static final String COLLECTION_LOG_PREFIX = "New item added to your collection log:";
 	/** Ticks to wait before the screenshot, so the drop and the chat line are both on screen. */
@@ -120,6 +123,9 @@ public class SyndicateBingoPlugin extends Plugin
 	@Inject
 	private ScheduledExecutorService executor;
 
+	@Inject
+	private DropSender sender;
+
 	@Getter
 	private volatile BingoBoard board;
 	@Getter
@@ -131,6 +137,10 @@ public class SyndicateBingoPlugin extends Plugin
 	/** Chat lines produced off the client thread, posted on the next tick once logged in. */
 	private final Queue<String> pendingChat = new ConcurrentLinkedQueue<>();
 	private boolean remindedToConnect;
+	/** The RSN this session has registered with the site (null = not yet). */
+	private String registeredRsn;
+	/** Drops waiting for the next screenshot before they are sent. */
+	private final List<DropSender.Drop> awaitingShot = new ArrayList<>();
 
 	/** Countdown (ticks) until the pending screenshot; -1 = none. */
 	private int screenshotIn = -1;
@@ -139,14 +149,17 @@ public class SyndicateBingoPlugin extends Plugin
 	/** Ticks left to learn the name of a pet we just received; -1 = none pending. */
 	private int petNameWait = -1;
 
-	/** Recently flagged items (normalised name -> tick), to avoid flagging a drop twice. */
-	private final Map<String, Integer> recentlyFlagged = new HashMap<>();
+	/** Recently flagged loot (normalised name -> tick), to pair it with its collection log line. */
+	private final Map<String, Integer> recentLoot = new HashMap<>();
+	/** Recently flagged collection log lines (normalised name -> tick). */
+	private final Map<String, Integer> recentCollog = new HashMap<>();
 	private int tick;
 
 	@Override
 	protected void startUp() throws Exception
 	{
 		overlayManager.add(overlay);
+		sender.setChat(pendingChat::add);
 		if (config.connect())
 		{
 			connect();
@@ -161,15 +174,20 @@ public class SyndicateBingoPlugin extends Plugin
 		status = Status.OFF;
 		pendingChat.clear();
 		remindedToConnect = false;
+		registeredRsn = null;
+		awaitingShot.clear();
+		sender.clear();
 		screenshotIn = -1;
 		petNameWait = -1;
-		recentlyFlagged.clear();
+		recentLoot.clear();
+		recentCollog.clear();
 	}
 
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (!SyndicateBingoConfig.GROUP.equals(event.getGroup()) || !"connect".equals(event.getKey()))
+		if (!SyndicateBingoConfig.GROUP.equals(event.getGroup())
+			|| !("connect".equals(event.getKey()) || "practiceBoard".equals(event.getKey())))
 		{
 			return;
 		}
@@ -187,6 +205,7 @@ public class SyndicateBingoPlugin extends Plugin
 	private void connect()
 	{
 		status = Status.CONNECTING;
+		registeredRsn = null; // link the RSN again on the next tick
 		announceNextFetch = true;
 		fetchBoard();
 	}
@@ -199,7 +218,8 @@ public class SyndicateBingoPlugin extends Plugin
 		}
 		fetching = true;
 		lastFetchMs = System.currentTimeMillis();
-		Request request = new Request.Builder().url(BOARD_URL).build();
+		String url = DropSender.SITE + "/api/board" + (config.practiceBoard() ? "?slug=" + PRACTICE_EVENT : "");
+		Request request = new Request.Builder().url(url).build();
 		okHttpClient.newCall(request).enqueue(new Callback()
 		{
 			@Override
@@ -311,6 +331,10 @@ public class SyndicateBingoPlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		if (event.getGameState() == GameState.LOGIN_SCREEN)
+		{
+			registeredRsn = null; // may log in on another account
+		}
 		if (event.getGameState() == GameState.LOGGED_IN && !config.connect() && !remindedToConnect)
 		{
 			remindedToConnect = true;
@@ -343,7 +367,7 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			int id = itemManager.canonicalize(stack.getId());
 			String name = itemManager.getItemComposition(id).getName();
-			flag(name, stack.getQuantity(), false);
+			flag(name, stack.getQuantity(), false, false);
 		}
 	}
 
@@ -370,7 +394,7 @@ public class SyndicateBingoPlugin extends Plugin
 			{
 				petNameWait = -1;
 			}
-			flag(item, 1, pet);
+			flag(item, 1, pet, true);
 		}
 	}
 
@@ -391,6 +415,18 @@ public class SyndicateBingoPlugin extends Plugin
 			for (String line = pendingChat.poll(); line != null; line = pendingChat.poll())
 			{
 				announce(line, null);
+			}
+		}
+
+		if (config.connect())
+		{
+			sender.retryDue();
+			Player me = client.getLocalPlayer();
+			String name = me == null ? null : DropSender.cleanName(me.getName());
+			if (name != null && !name.isEmpty() && !name.equals(registeredRsn))
+			{
+				registeredRsn = name;
+				sender.register(name);
 			}
 		}
 
@@ -431,14 +467,19 @@ public class SyndicateBingoPlugin extends Plugin
 		else if (screenshotIn == 0)
 		{
 			screenshotIn = -1;
-			takeScreenshot(screenshotName);
+			List<DropSender.Drop> drops = new ArrayList<>(awaitingShot);
+			awaitingShot.clear();
+			takeScreenshot(screenshotName, drops);
 		}
 
-		for (Iterator<Map.Entry<String, Integer>> it = recentlyFlagged.entrySet().iterator(); it.hasNext(); )
+		for (Map<String, Integer> recent : List.of(recentLoot, recentCollog))
 		{
-			if (tick - it.next().getValue() > SAME_DROP_TICKS)
+			for (Iterator<Map.Entry<String, Integer>> it = recent.entrySet().iterator(); it.hasNext(); )
 			{
-				it.remove();
+				if (tick - it.next().getValue() > SAME_DROP_TICKS)
+				{
+					it.remove();
+				}
 			}
 		}
 	}
@@ -463,7 +504,7 @@ public class SyndicateBingoPlugin extends Plugin
 		return !want.isEmpty() && want.equals(BingoBoard.norm(itemName));
 	}
 
-	private void flag(String itemName, int quantity, boolean isPet)
+	private void flag(String itemName, int quantity, boolean isPet, boolean fromCollectionLog)
 	{
 		List<String> labels = new ArrayList<>();
 		if (isTestItem(config.testItem(), itemName))
@@ -471,10 +512,12 @@ public class SyndicateBingoPlugin extends Plugin
 			labels.add("the TEST tile (Test item setting)");
 		}
 		BingoBoard b = activeBoard();
+		boolean onBoard = false;
 		if (b != null)
 		{
 			for (BingoBoard.Tile t : b.matches(itemName, isPet))
 			{
+				onBoard = true;
 				labels.add("tile " + t.getId() + " " + t.getName() + (t.getNeeded() > 1 ? " (counts towards " + t.getNeeded() + ")" : ""));
 			}
 		}
@@ -482,15 +525,37 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			return;
 		}
+		// A new collection log slot comes with the loot itself: one drop seen two
+		// ways. Pair them up (whichever comes first wins), but never merge two
+		// separate kills that drop the same item.
 		String key = BingoBoard.norm(itemName);
-		if (recentlyFlagged.containsKey(key))
+		Map<String, Integer> same = fromCollectionLog ? recentCollog : recentLoot;
+		Map<String, Integer> other = fromCollectionLog ? recentLoot : recentCollog;
+		if (other.remove(key) != null)
 		{
-			return; // loot already flagged; this is its collection log line
+			return;
 		}
-		recentlyFlagged.put(key, tick);
+		same.put(key, tick);
 
 		String item = (quantity > 1 ? quantity + " x " : "") + itemName;
-		announce(item + " counts for " + String.join(" and ", labels) + ". Screenshot taken.", itemName);
+		announce(item + " counts for " + String.join(" and ", labels) + "."
+			+ (config.screenshots() ? " Screenshot taken." : ""), itemName);
+
+		// Real board drops go to the site (the test item never does).
+		Player me = client.getLocalPlayer();
+		if (onBoard && config.connect() && me != null && me.getName() != null)
+		{
+			DropSender.Drop drop = new DropSender.Drop(DropSender.cleanName(me.getName()), itemName, quantity,
+				isPet ? "pet" : "drop");
+			if (config.screenshots() && screenshotIn >= 0)
+			{
+				awaitingShot.add(drop); // sent with the screenshot
+			}
+			else
+			{
+				sender.send(drop);
+			}
+		}
 	}
 
 	/** Posts a chat line; with a screenshot label, also schedules a screenshot. */
@@ -507,18 +572,39 @@ public class SyndicateBingoPlugin extends Plugin
 			.runeLiteFormattedMessage(message)
 			.build());
 
-		if (screenshotLabel != null && config.screenshots())
+		if (screenshotLabel != null && config.screenshots() && screenshotIn < 0)
 		{
 			screenshotName = "Bingo " + screenshotLabel.replaceAll("[^A-Za-z0-9 '()-]", "") + " " + FILE_TIME.format(Instant.now());
 			screenshotIn = SCREENSHOT_DELAY_TICKS;
 		}
 	}
 
-	private void takeScreenshot(String fileName)
+	private void takeScreenshot(String fileName, List<DropSender.Drop> drops)
 	{
 		drawManager.requestNextFrameListener(image ->
 			executor.execute(() ->
-				imageCapture.saveScreenshot(ImageUtil.bufferedImageFromImage(image), fileName, "Syndicate Bingo", true, false)));
+			{
+				BufferedImage shot = ImageUtil.bufferedImageFromImage(image);
+				imageCapture.saveScreenshot(shot, fileName, "Syndicate Bingo", true, false);
+				if (drops.isEmpty())
+				{
+					return;
+				}
+				String jpeg = null;
+				try
+				{
+					jpeg = DropSender.toJpegBase64(shot);
+				}
+				catch (IOException e)
+				{
+					log.debug("Could not encode bingo screenshot", e);
+				}
+				for (DropSender.Drop d : drops)
+				{
+					d.setShot(jpeg);
+					sender.send(d);
+				}
+			}));
 	}
 
 	@Provides
