@@ -165,9 +165,13 @@ public class SyndicateBingoPlugin extends Plugin
 	/** Tiles the player's team has already completed (from the site), for event doneSlug. */
 	private volatile Set<Integer> doneTiles = Collections.emptySet();
 	private volatile String doneSlug;
-	private long lastProgressMs;
-	/** How often to re-check team progress (teammates complete tiles too). */
-	private static final long PROGRESS_MS = 2 * 60 * 1000L;
+	private volatile long lastProgressMs;
+	/** Full team progress re-read as a fallback; normally the change check triggers it. */
+	private static final long PROGRESS_MS = 5 * 60 * 1000L;
+	/** How often to ask whether anything changed (cheap, cached by the site's CDN). */
+	private static final long CHANGED_MS = 15 * 1000L;
+	private long lastChangedCheckMs;
+	private volatile String lastChangedStamp;
 	/** Drops waiting for the next screenshot before they are sent. */
 	private final List<DropSender.Drop> awaitingShot = new ArrayList<>();
 
@@ -514,6 +518,21 @@ public class SyndicateBingoPlugin extends Plugin
 				lastProgressMs = 0; // check team progress straight away
 			}
 			BingoBoard b = activeBoard();
+			long nowMs = System.currentTimeMillis();
+			if (registeredRsn != null && b != null && nowMs - lastChangedCheckMs > CHANGED_MS)
+			{
+				// Teammates' drops: refresh the board soon after anything changes.
+				lastChangedCheckMs = nowMs;
+				sender.fetchChanged(stamp ->
+				{
+					String before = lastChangedStamp;
+					lastChangedStamp = stamp;
+					if (before != null && !before.equals(stamp))
+					{
+						lastProgressMs = 0;
+					}
+				});
+			}
 			if (registeredRsn != null && b != null && b.getSlug() != null
 				&& System.currentTimeMillis() - lastProgressMs > PROGRESS_MS)
 			{

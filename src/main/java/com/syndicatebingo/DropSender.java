@@ -145,6 +145,33 @@ class DropSender
 		this.progress = progress;
 	}
 
+	/** Asks the site (via its CDN cache) when team progress last changed. */
+	void fetchChanged(Consumer<String> onStamp)
+	{
+		Request request = new Request.Builder().url(SITE + "/api/plugin/changed").get().build();
+		okHttpClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Bingo change check failed", e);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				try (Response r = response)
+				{
+					Object at = r.isSuccessful() ? parse(r).get("at") : null;
+					if (at != null)
+					{
+						onStamp.accept(at.toString());
+					}
+				}
+			}
+		});
+	}
+
 	/** Asks the site which tiles this player's team has already completed. */
 	void fetchProgress(String rsn, String slug)
 	{
