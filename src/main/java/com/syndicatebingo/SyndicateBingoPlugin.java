@@ -9,6 +9,9 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -139,6 +142,12 @@ public class SyndicateBingoPlugin extends Plugin
 	private boolean remindedToConnect;
 	/** The RSN this session has registered with the site (null = not yet). */
 	private String registeredRsn;
+	/** Tiles the player's team has already completed (from the site), for event doneSlug. */
+	private volatile Set<Integer> doneTiles = Collections.emptySet();
+	private volatile String doneSlug;
+	private long lastProgressMs;
+	/** How often to re-check team progress (teammates complete tiles too). */
+	private static final long PROGRESS_MS = 2 * 60 * 1000L;
 	/** Drops waiting for the next screenshot before they are sent. */
 	private final List<DropSender.Drop> awaitingShot = new ArrayList<>();
 
@@ -160,6 +169,7 @@ public class SyndicateBingoPlugin extends Plugin
 	{
 		overlayManager.add(overlay);
 		sender.setChat(pendingChat::add);
+		sender.setProgressListener(this::progressReceived);
 		if (config.connect())
 		{
 			connect();
@@ -175,6 +185,8 @@ public class SyndicateBingoPlugin extends Plugin
 		pendingChat.clear();
 		remindedToConnect = false;
 		registeredRsn = null;
+		doneTiles = Collections.emptySet();
+		doneSlug = null;
 		awaitingShot.clear();
 		sender.clear();
 		screenshotIn = -1;
@@ -427,6 +439,14 @@ public class SyndicateBingoPlugin extends Plugin
 			{
 				registeredRsn = name;
 				sender.register(name);
+				lastProgressMs = 0; // check team progress straight away
+			}
+			BingoBoard b = activeBoard();
+			if (registeredRsn != null && b != null && b.getSlug() != null
+				&& System.currentTimeMillis() - lastProgressMs > PROGRESS_MS)
+			{
+				lastProgressMs = System.currentTimeMillis();
+				sender.fetchProgress(registeredRsn, b.getSlug());
 			}
 		}
 
@@ -498,6 +518,30 @@ public class SyndicateBingoPlugin extends Plugin
 		return b;
 	}
 
+	private void progressReceived(DropSender.Progress p)
+	{
+		doneSlug = p.getSlug();
+		doneTiles = new HashSet<>(p.getDone());
+	}
+
+	private boolean tileDone(BingoBoard b, BingoBoard.Tile t)
+	{
+		return b.getSlug() != null && b.getSlug().equals(doneSlug) && doneTiles.contains(t.getId());
+	}
+
+	/** Remember a one-drop tile as done right away, before the site confirms it. */
+	private void markDone(BingoBoard b, BingoBoard.Tile t)
+	{
+		if (b.getSlug() == null)
+		{
+			return;
+		}
+		Set<Integer> next = new HashSet<>(b.getSlug().equals(doneSlug) ? doneTiles : Collections.emptySet());
+		next.add(t.getId());
+		doneSlug = b.getSlug();
+		doneTiles = next;
+	}
+
 	static boolean isTestItem(String testItem, String itemName)
 	{
 		String want = BingoBoard.norm(testItem);
@@ -512,15 +556,21 @@ public class SyndicateBingoPlugin extends Plugin
 			labels.add("the TEST tile (Test item setting)");
 		}
 		BingoBoard b = activeBoard();
-		boolean onBoard = false;
+		List<BingoBoard.Tile> open = new ArrayList<>();
 		if (b != null)
 		{
 			for (BingoBoard.Tile t : b.matches(itemName, isPet))
 			{
-				onBoard = true;
+				// The team already has this tile: stay quiet, no screenshot, nothing sent.
+				if (tileDone(b, t))
+				{
+					continue;
+				}
+				open.add(t);
 				labels.add("tile " + t.getId() + " " + t.getName() + (t.getNeeded() > 1 ? " (counts towards " + t.getNeeded() + ")" : ""));
 			}
 		}
+		boolean onBoard = !open.isEmpty();
 		if (labels.isEmpty())
 		{
 			return;
@@ -547,6 +597,14 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			DropSender.Drop drop = new DropSender.Drop(DropSender.cleanName(me.getName()), itemName, quantity,
 				isPet ? "pet" : "drop");
+			drop.setSlug(b.getSlug());
+			for (BingoBoard.Tile t : open)
+			{
+				if (t.getNeeded() <= 1)
+				{
+					markDone(b, t);
+				}
+			}
 			if (config.screenshots() && screenshotIn >= 0)
 			{
 				awaitingShot.add(drop); // sent with the screenshot

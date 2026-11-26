@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -58,9 +59,27 @@ class DropSender
 		final int qty;
 		final String kind;
 		final String clientAt = Instant.now().toString();
+		/** The event this drop was flagged for; the reply says what that team has done. */
+		String slug;
 		String shot;
 		int attempts;
 		long nextAttemptMs;
+	}
+
+	/** Tiles a player's team has completed in one event (from the site). */
+	@Data
+	static class Progress
+	{
+		String slug;
+		String team;
+		List<Integer> done;
+	}
+
+	@Data
+	private static class DropReply
+	{
+		String error;
+		Progress progress;
 	}
 
 	private final OkHttpClient okHttpClient;
@@ -70,6 +89,8 @@ class DropSender
 
 	/** Where chat lines go (the plugin posts them on the client thread). */
 	private Consumer<String> chat = s -> { };
+	/** Where team progress goes when the site reports it. */
+	private Consumer<Progress> progress = p -> { };
 
 	@Inject
 	DropSender(OkHttpClient okHttpClient, Gson gson, ConfigManager configManager)
@@ -82,6 +103,50 @@ class DropSender
 	void setChat(Consumer<String> chat)
 	{
 		this.chat = chat;
+	}
+
+	void setProgressListener(Consumer<Progress> progress)
+	{
+		this.progress = progress;
+	}
+
+	/** Asks the site which tiles this player's team has already completed. */
+	void fetchProgress(String rsn, String slug)
+	{
+		Request request = new Request.Builder()
+			.url(SITE + "/api/plugin/progress?slug=" + slug)
+			.header("x-rsn", cleanName(rsn))
+			.header("x-key", installKey())
+			.get()
+			.build();
+		okHttpClient.newCall(request).enqueue(new Callback()
+		{
+			@Override
+			public void onFailure(Call call, IOException e)
+			{
+				log.debug("Bingo progress check failed", e);
+			}
+
+			@Override
+			public void onResponse(Call call, Response response)
+			{
+				try (Response r = response)
+				{
+					if (r.isSuccessful() && r.body() != null)
+					{
+						Progress p = gson.fromJson(r.body().charStream(), Progress.class);
+						if (p != null && p.done != null)
+						{
+							progress.accept(p);
+						}
+					}
+				}
+				catch (Exception e)
+				{
+					log.debug("Bingo progress could not be read", e);
+				}
+			}
+		});
 	}
 
 	void clear()
@@ -159,6 +224,10 @@ class DropSender
 		body.put("qty", drop.qty);
 		body.put("kind", drop.kind);
 		body.put("clientAt", drop.clientAt);
+		if (drop.slug != null)
+		{
+			body.put("slug", drop.slug);
+		}
 		if (drop.shot != null)
 		{
 			body.put("shot", drop.shot);
@@ -186,6 +255,11 @@ class DropSender
 					if (r.isSuccessful())
 					{
 						chat.accept(drop.item + " saved on the bingo site.");
+						DropReply reply = readReply(r);
+						if (reply.progress != null && reply.progress.done != null)
+						{
+							progress.accept(reply.progress);
+						}
 						return;
 					}
 					if (r.code() == 429 || r.code() >= 500)
@@ -193,7 +267,7 @@ class DropSender
 						retryLater(drop);
 						return;
 					}
-					Object error = parse(r).get("error");
+					Object error = readReply(r).error;
 					chat.accept(drop.item + " was not saved: " + (error == null ? "error " + r.code() : error));
 				}
 			}
@@ -234,6 +308,19 @@ class DropSender
 			{
 				retries.add(d);
 			}
+		}
+	}
+
+	private DropReply readReply(Response r)
+	{
+		try
+		{
+			DropReply d = r.body() == null ? null : gson.fromJson(r.body().charStream(), DropReply.class);
+			return d == null ? new DropReply() : d;
+		}
+		catch (Exception e)
+		{
+			return new DropReply();
 		}
 	}
 
