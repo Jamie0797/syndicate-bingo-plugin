@@ -38,6 +38,8 @@ class BingoOverlay extends OverlayPanel
 		this.config = config;
 		this.plugin = plugin;
 		setPosition(OverlayPosition.TOP_LEFT);
+		// Wide enough for the date and time on one line.
+		panelComponent.setPreferredSize(new Dimension(175, 0));
 	}
 
 	@Override
@@ -55,19 +57,23 @@ class BingoOverlay extends OverlayPanel
 		// A typed-in codeword means the player wants the proof panel regardless.
 		boolean proofPanel = running || !config.codeword().trim().isEmpty();
 
+		// A short status line: left label, optional right value.
 		String statusText = null;
+		String statusValue = null;
 		Color statusColor = Color.GRAY;
 		switch (plugin.getStatus())
 		{
 			case OFF:
-				statusText = "Not connected: turn on Connect in the plugin settings";
+				statusText = "Not connected";
+				statusValue = "turn on Connect";
 				statusColor = RED;
 				break;
 			case CONNECTING:
 				statusText = "Connecting...";
 				break;
 			case FAILED:
-				statusText = "Cannot reach the bingo site, retrying";
+				statusText = "Site unreachable";
+				statusValue = "retrying";
 				statusColor = ORANGE;
 				break;
 			case NO_EVENT:
@@ -75,7 +81,9 @@ class BingoOverlay extends OverlayPanel
 			case READY:
 				if (!running && !board.hasEnded(now) && board.startInstant() != null)
 				{
-					statusText = board.getName() + " starts " + SyndicateBingoPlugin.START_TIME.format(board.startInstant());
+					statusText = "Starts";
+					statusValue = SyndicateBingoPlugin.START_TIME.format(board.startInstant());
+					statusColor = Color.WHITE;
 				}
 				break;
 		}
@@ -88,7 +96,10 @@ class BingoOverlay extends OverlayPanel
 		panelComponent.getChildren().add(TitleComponent.builder().text("Syndicate Bingo").color(CRIMSON).build());
 		if (statusText != null)
 		{
-			panelComponent.getChildren().add(LineComponent.builder().left(statusText).leftColor(statusColor).build());
+			panelComponent.getChildren().add(LineComponent.builder()
+				.left(statusText).leftColor(statusColor)
+				.right(statusValue == null ? "" : statusValue).rightColor(statusColor)
+				.build());
 		}
 		if (proofPanel)
 		{
