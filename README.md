@@ -12,3 +12,10 @@ Not yet: sending drops to the site. That comes with account linking (phase 2/3).
 ## Development
 
 JDK 11. Run the dev client with `./gradlew run` (`gradlew.bat run` on Windows), then log in using RuneLite's "Using Jagex Accounts" guide.
+
+## Testing without a real tile drop
+
+Settings > Syndicate Bingo > Testing > **Test item**: type an everyday item
+(for example `Bones`). Getting that item as loot then posts the chat line and
+takes the screenshot, even with the board download off and outside the event.
+Clear the box afterwards.

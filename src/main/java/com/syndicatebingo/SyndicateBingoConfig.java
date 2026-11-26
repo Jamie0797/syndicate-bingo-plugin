@@ -3,6 +3,7 @@ package com.syndicatebingo;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 
 @ConfigGroup(SyndicateBingoConfig.GROUP)
 public interface SyndicateBingoConfig extends Config
@@ -63,5 +64,26 @@ public interface SyndicateBingoConfig extends Config
 	default boolean onlyDuringEvent()
 	{
 		return true;
+	}
+
+	@ConfigSection(
+		name = "Testing",
+		description = "Try the plugin with an everyday item instead of waiting for a real tile drop",
+		position = 10,
+		closedByDefault = true
+	)
+	String testingSection = "testing";
+
+	@ConfigItem(
+		keyName = "testItem",
+		name = "Test item",
+		description = "Treat this item (for example Bones) as if it counted for a tile, to test the chat line and screenshot."
+			+ " Works without the board download and outside the event. Leave empty normally",
+		position = 11,
+		section = testingSection
+	)
+	default String testItem()
+	{
+		return "";
 	}
 }

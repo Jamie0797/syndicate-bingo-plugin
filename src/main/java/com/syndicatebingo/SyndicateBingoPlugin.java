@@ -301,15 +301,28 @@ public class SyndicateBingoPlugin extends Plugin
 		return b;
 	}
 
+	static boolean isTestItem(String testItem, String itemName)
+	{
+		String want = BingoBoard.norm(testItem);
+		return !want.isEmpty() && want.equals(BingoBoard.norm(itemName));
+	}
+
 	private void flag(String itemName, int quantity, boolean isPet)
 	{
-		BingoBoard b = activeBoard();
-		if (b == null)
+		List<String> labels = new ArrayList<>();
+		if (isTestItem(config.testItem(), itemName))
 		{
-			return;
+			labels.add("the TEST tile (Test item setting)");
 		}
-		List<BingoBoard.Tile> tiles = b.matches(itemName, isPet);
-		if (tiles.isEmpty())
+		BingoBoard b = activeBoard();
+		if (b != null)
+		{
+			for (BingoBoard.Tile t : b.matches(itemName, isPet))
+			{
+				labels.add("tile " + t.getId() + " " + t.getName() + (t.getNeeded() > 1 ? " (counts towards " + t.getNeeded() + ")" : ""));
+			}
+		}
+		if (labels.isEmpty())
 		{
 			return;
 		}
@@ -320,11 +333,6 @@ public class SyndicateBingoPlugin extends Plugin
 		}
 		recentlyFlagged.put(key, tick);
 
-		List<String> labels = new ArrayList<>();
-		for (BingoBoard.Tile t : tiles)
-		{
-			labels.add("tile " + t.getId() + " " + t.getName() + (t.getNeeded() > 1 ? " (counts towards " + t.getNeeded() + ")" : ""));
-		}
 		String item = (quantity > 1 ? quantity + " x " : "") + itemName;
 		announce(item + " counts for " + String.join(" and ", labels) + ". Screenshot taken.", itemName);
 	}
