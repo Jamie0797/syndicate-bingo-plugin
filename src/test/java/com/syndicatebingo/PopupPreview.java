@@ -14,13 +14,13 @@ public class PopupPreview
 		BufferedImage bones = sprite(new Color(0xE8, 0xE2, 0xCF));
 		BufferedImage feather = sprite(new Color(0xF4, 0xF4, 0xF4));
 		BingoPopupOverlay.Popup[] popups = {
-			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", "Bones", 1, bones, 0, 0, 1),
-			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.PROGRESS, "Tile progress", "50 feathers", 2, feather, 23, 50, 2),
-			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.TEAMMATE, "RedTester1 completed a tile", "Cowhide", 3, null, 0, 0, 1),
-			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", "Nex unique (Torva, Nihil horn, Zaryte vambraces...)", 23, null, 0, 0, 9),
+			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", "Glacial temotli", 1, bones, 0, 0, 3),
+			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.PROGRESS, "Tile progress", "5 Barrows pieces", 5, feather, 3, 5, 5),
+			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.TEAMMATE, "RedTester1 completed a tile", "Yama unique", 21, null, 0, 0, 8),
+			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", "Nex unique", 23, bones, 0, 0, 9),
 			new BingoPopupOverlay.Popup(BingoPopupOverlay.Kind.TEST, "Test item matched", "Bones counts for the TEST tile", 0, bones, 0, 0, 0),
 		};
-		int pad = 16;
+		int pad = 24;
 		BufferedImage out = new BufferedImage(BingoPopupOverlay.WIDTH * 2 + pad * 3, (BingoPopupOverlay.HEIGHT + pad) * popups.length + pad, BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = out.createGraphics();
 		g.setColor(new Color(0x4A, 0x5A, 0x3A)); // grass-ish game background
@@ -29,8 +29,8 @@ public class PopupPreview
 		{
 			for (int col = 0; col < 2; col++)
 			{
-				Graphics2D c = (Graphics2D) g.create(pad + col * (BingoPopupOverlay.WIDTH + pad), pad + i * (BingoPopupOverlay.HEIGHT + pad),
-					BingoPopupOverlay.WIDTH + 4, BingoPopupOverlay.HEIGHT + 4);
+				Graphics2D c = (Graphics2D) g.create();
+				c.translate(pad + col * (BingoPopupOverlay.WIDTH + pad), pad + i * (BingoPopupOverlay.HEIGHT + pad));
 				// left: settled; right: mid-shine
 				BingoPopupOverlay.paint(c, popups[i], col == 0 ? 2500 : 700);
 				c.dispose();

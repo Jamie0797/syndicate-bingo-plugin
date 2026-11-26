@@ -9,11 +9,12 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
-import java.awt.Polygon;
+import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -26,31 +27,57 @@ import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.OverlayPriority;
 
 /**
- * Bingo popups drawn like an OSRS achievement banner: bevelled gold frame on dark
- * stone, a medallion holding the item, and a shine sweep when a tile completes.
- * One at a time, queued, a few seconds each.
+ * Bingo popups in the style of the clan's board image: a card tinted by the
+ * tile's tier (blue 3-4 pts, gold 5-6, purple 7-8, red 9-10), a glowing tier
+ * border, the points badge in the corner, a glow behind the item and drifting
+ * gold sparkles. One at a time, queued, a few seconds each.
  */
 class BingoPopupOverlay extends Overlay
 {
 	static final int WIDTH = 360;
 	static final int HEIGHT = 84;
+	private static final int ARC = 14;
 	private static final long SHOW_MS = 5000;
 	private static final long IN_MS = 320;
 	private static final long OUT_MS = 380;
 	private static final int MAX_QUEUED = 10;
 
-	private static final Color STONE_TOP = new Color(0x3D, 0x32, 0x24);
-	private static final Color STONE_BOTTOM = new Color(0x1C, 0x16, 0x10);
-	private static final Color GOLD_LIGHT = new Color(0xF2, 0xD2, 0x7A);
-	private static final Color GOLD = new Color(0xC8, 0x9B, 0x3C);
-	private static final Color GOLD_DARK = new Color(0x5E, 0x45, 0x1A);
-	private static final Color INK = new Color(0x0B, 0x09, 0x07);
-	private static final Color ORANGE = new Color(0xFF, 0x98, 0x1F);
-	private static final Color CRIMSON = new Color(0xD8, 0x2A, 0x43);
-	private static final Color GREEN = new Color(0x4C, 0xD6, 0x7A);
-	private static final Color GREEN_DARK = new Color(0x1E, 0x6B, 0x3A);
-	private static final Color TEAL = new Color(0x6F, 0xC8, 0xE6);
-	private static final Color MUTED = new Color(0xB5, 0xA6, 0x8A);
+	private static final Color INK = new Color(0x0B, 0x08, 0x0A);
+	private static final Color BASE = new Color(0x10, 0x0C, 0x0E);
+	private static final Color GOLD = new Color(0xF0, 0xC8, 0x6A);
+	private static final Color GOLD_DIM = new Color(0x8A, 0x6A, 0x2E);
+	private static final Color TEAL = new Color(0x7F, 0xD8, 0xF0);
+	private static final Color MUTED = new Color(0x9A, 0x8C, 0x90);
+
+	/** Tier colours taken from the board image: bright border, card fill, light text. */
+	enum Tier
+	{
+		BLUE(new Color(0x4A, 0x8B, 0xF0), new Color(0x1E, 0x34, 0x60), new Color(0xA8, 0xC8, 0xFF)),
+		GOLD(new Color(0xE8, 0xB1, 0x3F), new Color(0x50, 0x39, 0x12), new Color(0xFF, 0xDB, 0x8C)),
+		PURPLE(new Color(0xA7, 0x65, 0xE8), new Color(0x3A, 0x22, 0x57), new Color(0xD6, 0xB4, 0xFF)),
+		RED(new Color(0xE5, 0x41, 0x4D), new Color(0x58, 0x17, 0x1F), new Color(0xFF, 0xA0, 0xA8)),
+		GREY(new Color(0x8A, 0x84, 0x86), new Color(0x2A, 0x27, 0x28), new Color(0xD0, 0xCA, 0xCC));
+
+		final Color bright;
+		final Color fill;
+		final Color light;
+
+		Tier(Color bright, Color fill, Color light)
+		{
+			this.bright = bright;
+			this.fill = fill;
+			this.light = light;
+		}
+
+		static Tier forPoints(int points)
+		{
+			if (points <= 0)
+			{
+				return GREY;
+			}
+			return points <= 4 ? BLUE : points <= 6 ? GOLD : points <= 8 ? PURPLE : RED;
+		}
+	}
 
 	enum Kind
 	{
@@ -78,7 +105,7 @@ class BingoPopupOverlay extends Overlay
 		/** Set tiles: progress so far and how many are needed; needed 0 = no bar. */
 		int count;
 		int needed;
-		/** Tile points, shown as a "+N PTS" plaque on completions; 0 = none. */
+		/** Tile points: picks the tier colour and fills the badge; 0 = grey, no badge. */
 		int points;
 	}
 
@@ -144,50 +171,46 @@ class BingoPopupOverlay extends Overlay
 		g.translate(0, slide);
 		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
 
+		Tier tier = p.kind == Kind.TEST ? Tier.GREY : Tier.forPoints(p.points);
 		boolean complete = p.kind == Kind.COMPLETE || p.kind == Kind.TEAMMATE;
-		Color accent = p.kind == Kind.TEAMMATE ? TEAL : p.kind == Kind.TEST ? MUTED : complete ? GOLD_LIGHT : GREEN;
+		boolean badge = p.kind != Kind.TEST && p.points > 0;
 
-		frame(g, complete, age, accent);
-		medallion(g, p, accent);
+		card(g, tier, complete, age);
+		sparkles(g, age);
+		item(g, p, tier);
 
-		boolean plaque = complete && p.points > 0;
-		int textLeft = 84;
-		int textRight = plaque ? WIDTH - 72 : WIDTH - 16;
+		int textLeft = 82;
+		int textRight = badge ? WIDTH - 68 : WIDTH - 16;
 		int centre = (textLeft + textRight) / 2;
 		int textWidth = textRight - textLeft;
 
-		// Kicker: "SYNDICATE BINGO" between two short gold rules.
+		// Kicker between two short rules.
 		g.setFont(FontManager.getRunescapeSmallFont());
 		String kicker = p.kind == Kind.TEAMMATE ? "TEAM UPDATE" : p.kind == Kind.TEST ? "TEST" : "SYNDICATE BINGO";
-		FontMetrics km = g.getFontMetrics();
-		int kw = km.stringWidth(kicker);
-		g.setColor(GOLD_DARK);
-		g.fillRect(centre - kw / 2 - 30, 19, 22, 1);
-		g.fillRect(centre + kw / 2 + 8, 19, 22, 1);
-		g.setColor(GOLD);
-		g.fillRect(centre - kw / 2 - 18, 19, 10, 1);
-		g.fillRect(centre + kw / 2 + 8, 19, 10, 1);
-		text(g, kicker, centre, 23, textWidth, p.kind == Kind.TEST ? MUTED : CRIMSON);
+		Color kickerColor = p.kind == Kind.TEAMMATE ? TEAL : p.kind == Kind.TEST ? MUTED : GOLD;
+		int kw = g.getFontMetrics().stringWidth(kicker);
+		g.setColor(new Color(kickerColor.getRed(), kickerColor.getGreen(), kickerColor.getBlue(), 110));
+		g.fillRect(centre - kw / 2 - 26, 18, 18, 1);
+		g.fillRect(centre + kw / 2 + 8, 18, 18, 1);
+		text(g, kicker, centre, 22, textWidth, kickerColor);
 
-		// Headline in the game's achievement orange.
+		// Headline in the tier's light colour, tile name in white.
 		g.setFont(FontManager.getRunescapeBoldFont());
-		text(g, p.headline, centre, 42, textWidth, p.kind == Kind.TEAMMATE ? TEAL : ORANGE);
-
-		// Tile name, or a progress bar with the count.
-		g.setFont(FontManager.getRunescapeFont());
+		text(g, p.headline, centre, 41, textWidth, p.kind == Kind.TEAMMATE ? TEAL : tier.light);
+		g.setFont(FontManager.getRunescapeBoldFont());
 		if (p.needed > 1 && p.kind == Kind.PROGRESS)
 		{
-			text(g, p.text, centre, 58, textWidth, Color.WHITE);
-			bar(g, textLeft + 10, 64, textWidth - 20, p.count, p.needed);
+			text(g, p.text, centre, 57, textWidth, Color.WHITE);
+			bar(g, textLeft + 8, 63, textWidth - 16, p.count, p.needed, tier);
 		}
 		else
 		{
-			text(g, p.text, centre, 62, textWidth, Color.WHITE);
+			text(g, p.text, centre, 61, textWidth, Color.WHITE);
 		}
 
-		if (plaque)
+		if (badge)
 		{
-			plaque(g, p.points, accent);
+			badge(g, p, tier);
 		}
 		if (complete)
 		{
@@ -198,188 +221,176 @@ class BingoPopupOverlay extends Overlay
 		g.setComposite(oldComposite);
 	}
 
-	private static void frame(Graphics2D g, boolean complete, long age, Color accent)
+	private static Shape cardShape()
 	{
-		int w = WIDTH;
-		int h = HEIGHT;
+		return new RoundRectangle2D.Float(0, 0, WIDTH - 1, HEIGHT - 1, ARC, ARC);
+	}
 
-		// Soft drop shadow.
-		g.setColor(new Color(0, 0, 0, 90));
-		g.fillRoundRect(3, 4, w - 3, h - 3, 10, 10);
+	private static void card(Graphics2D g, Tier tier, boolean complete, long age)
+	{
+		Shape card = cardShape();
 
-		// Stone body.
-		g.setPaint(new GradientPaint(0, 0, STONE_TOP, 0, h, STONE_BOTTOM));
-		g.fillRoundRect(0, 0, w - 1, h - 1, 10, 10);
-
-		// Faint diagonal grain.
-		Shape oldClip = g.getClip();
-		g.clipRect(3, 3, w - 7, h - 7);
-		g.setColor(new Color(255, 255, 255, 9));
-		for (int x = -h; x < w; x += 6)
+		// Tier glow around the card; pulses on completions.
+		float pulse = complete ? (float) (0.55 + 0.45 * Math.sin(age / 240.0)) : 0.45f;
+		for (int i = 6; i >= 1; i--)
 		{
-			g.drawLine(x, h, x + h, 0);
+			int a = Math.round((30 - i * 4) * pulse * 2);
+			g.setColor(alpha(tier.bright, Math.max(0, Math.min(255, a))));
+			g.setStroke(new BasicStroke(i * 2f));
+			g.draw(card);
 		}
+		g.setStroke(new BasicStroke(1f));
+
+		// Card body: tier tint at the top fading into near black.
+		g.setPaint(new GradientPaint(0, 0, tier.fill, 0, HEIGHT, BASE));
+		g.fill(card);
+
+		// Light pooling in from the top, like the board's lit cards.
+		Shape oldClip = g.getClip();
+		g.clip(card);
+		g.setPaint(new RadialGradientPaint(WIDTH * 0.45f, -10f, WIDTH * 0.6f,
+			new float[]{0f, 1f}, new Color[]{alpha(tier.bright, 70), alpha(tier.bright, 0)}));
+		g.fillRect(0, 0, WIDTH, HEIGHT);
+		// Top edge highlight.
+		g.setPaint(new GradientPaint(0, 0, alpha(Color.WHITE, 40), 0, 10, alpha(Color.WHITE, 0)));
+		g.fillRect(0, 0, WIDTH, 10);
 		g.setClip(oldClip);
 
-		// Bevelled gold frame: dark outline, light top-left, dark bottom-right.
-		g.setStroke(new BasicStroke(2f));
-		g.setColor(INK);
-		g.drawRoundRect(0, 0, w - 1, h - 1, 10, 10);
+		// Crisp tier border with a dark inner line.
+		g.setStroke(new BasicStroke(1.5f));
+		g.setColor(tier.bright);
+		g.draw(card);
 		g.setStroke(new BasicStroke(1f));
-		g.setPaint(new GradientPaint(0, 2, GOLD_LIGHT, 0, h - 2, GOLD_DARK));
-		g.drawRoundRect(2, 2, w - 5, h - 5, 8, 8);
-		g.setColor(new Color(0, 0, 0, 120));
-		g.drawRoundRect(4, 4, w - 9, h - 9, 6, 6);
-
-		// Completion glow pulses on the frame.
-		if (complete)
-		{
-			float pulse = (float) (0.5 + 0.5 * Math.sin(age / 260.0));
-			g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), (int) (40 + 70 * pulse)));
-			g.setStroke(new BasicStroke(2f));
-			g.drawRoundRect(1, 1, w - 3, h - 3, 10, 10);
-			g.setStroke(new BasicStroke(1f));
-		}
-
-		// Corner studs.
-		stud(g, 9, 9);
-		stud(g, w - 10, 9);
-		stud(g, 9, h - 10);
-		stud(g, w - 10, h - 10);
+		g.setColor(alpha(INK, 160));
+		g.draw(new RoundRectangle2D.Float(2, 2, WIDTH - 5, HEIGHT - 5, ARC - 3, ARC - 3));
 	}
 
-	private static void stud(Graphics2D g, int cx, int cy)
+	/** Gold motes drifting upwards, like the board image's background. */
+	private static void sparkles(Graphics2D g, long age)
 	{
-		Polygon d = new Polygon(new int[]{cx, cx + 3, cx, cx - 3}, new int[]{cy - 3, cy, cy + 3, cy}, 4);
-		g.setColor(INK);
-		g.fillPolygon(new Polygon(new int[]{cx, cx + 4, cx, cx - 4}, new int[]{cy - 4, cy, cy + 4, cy}, 4));
-		g.setColor(GOLD);
-		g.fillPolygon(d);
-		g.setColor(GOLD_LIGHT);
-		g.fillRect(cx - 1, cy - 2, 1, 1);
+		Shape oldClip = g.getClip();
+		g.clip(cardShape());
+		for (int i = 0; i < 16; i++)
+		{
+			int seed = i * 7919 + 13;
+			float speed = 0.010f + (seed % 7) * 0.0025f;
+			int x = (seed * 31) % (WIDTH - 10) + 5;
+			int y = HEIGHT - Math.floorMod((int) (age * speed) + seed % HEIGHT, HEIGHT + 10) + 5;
+			float twinkle = (float) (0.5 + 0.5 * Math.sin(age / 180.0 + i));
+			int size = 1 + (seed % 3 == 0 ? 1 : 0);
+			g.setColor(alpha(GOLD, Math.round(40 + 120 * twinkle)));
+			g.fill(new Ellipse2D.Float(x, y, size + 1, size + 1));
+			if (size > 1)
+			{
+				g.setColor(alpha(GOLD, Math.round(25 * twinkle)));
+				g.fill(new Ellipse2D.Float(x - 2, y - 2, size + 5, size + 5));
+			}
+		}
+		g.setClip(oldClip);
 	}
 
-	private static void medallion(Graphics2D g, Popup p, Color accent)
+	/** Tile number top-left, then the item over a soft tier glow (or the tile number, big). */
+	private static void item(Graphics2D g, Popup p, Tier tier)
 	{
 		int cx = 44;
-		int cy = HEIGHT / 2;
-		int r = 27;
+		int cy = 46;
 
-		g.setColor(INK);
-		g.fill(new Ellipse2D.Float(cx - r - 2, cy - r - 2, (r + 2) * 2, (r + 2) * 2));
-		g.setPaint(new GradientPaint(cx - r, cy - r, GOLD_LIGHT, cx + r, cy + r, GOLD_DARK));
-		g.fill(new Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2));
-		int ir = r - 4;
-		g.setPaint(new GradientPaint(0, cy - ir, new Color(0x14, 0x10, 0x0B), 0, cy + ir, new Color(0x2C, 0x23, 0x18)));
-		g.fill(new Ellipse2D.Float(cx - ir, cy - ir, ir * 2, ir * 2));
-		g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 70));
-		g.draw(new Ellipse2D.Float(cx - ir + 1, cy - ir + 1, ir * 2 - 2, ir * 2 - 2));
+		if (p.kind != Kind.TEST)
+		{
+			g.setFont(FontManager.getRunescapeSmallFont());
+			String n = String.format("%02d", p.tileId);
+			g.setColor(alpha(Color.WHITE, 130));
+			g.drawString(n, 12, 17);
+		}
+
+		g.setPaint(new RadialGradientPaint(cx, cy, 34f, new float[]{0f, 0.55f, 1f},
+			new Color[]{alpha(tier.bright, 120), alpha(tier.bright, 35), alpha(tier.bright, 0)}));
+		g.fill(new Ellipse2D.Float(cx - 34, cy - 34, 68, 68));
 
 		if (p.icon != null)
 		{
-			// Item sprites are 36x32; draw at 1x so they stay crisp.
-			g.drawImage(p.icon, cx - 18, cy - 16, 36, 32, null);
+			// Item sprites are 36x32; scale x1.25 for presence, nearest-neighbour keeps them crisp.
+			g.drawImage(p.icon, cx - 22, cy - 20, 45, 40, null);
 		}
 		else
 		{
-			g.setFont(FontManager.getRunescapeBoldFont().deriveFont(Font.BOLD, 20f));
+			g.setFont(FontManager.getRunescapeBoldFont().deriveFont(Font.BOLD, 24f));
 			String n = p.kind == Kind.TEST ? "?" : String.valueOf(p.tileId);
 			FontMetrics fm = g.getFontMetrics();
 			int x = cx - fm.stringWidth(n) / 2;
-			int y = cy + fm.getAscent() / 2 - 2;
+			int y = cy + fm.getAscent() / 2 - 3;
 			g.setColor(INK);
 			g.drawString(n, x + 1, y + 1);
-			g.setColor(accent);
+			g.setColor(tier.light);
 			g.drawString(n, x, y);
 		}
-
-		// Tile number tab under the medallion when an icon is showing.
-		if (p.icon != null && p.kind != Kind.TEST)
-		{
-			g.setFont(FontManager.getRunescapeSmallFont());
-			String n = "#" + p.tileId;
-			FontMetrics fm = g.getFontMetrics();
-			int tw = fm.stringWidth(n) + 8;
-			int tx = cx - tw / 2;
-			int ty = cy + r - 7;
-			g.setColor(INK);
-			g.fillRoundRect(tx - 1, ty - 1, tw + 2, 13, 6, 6);
-			g.setColor(GOLD_DARK);
-			g.fillRoundRect(tx, ty, tw, 11, 5, 5);
-			g.setColor(GOLD_LIGHT);
-			g.drawString(n, tx + 4, ty + 9);
-		}
 	}
 
-	/** "+N PTS" on a small gold plaque at the right. */
-	private static void plaque(Graphics2D g, int points, Color accent)
+	/** The board's square points badge, bigger, with "+" on completions. */
+	private static void badge(Graphics2D g, Popup p, Tier tier)
 	{
-		int w = 50;
-		int h = 46;
-		int x = WIDTH - 16 - w;
-		int y = (HEIGHT - h) / 2;
-		// divider
-		g.setColor(GOLD_DARK);
-		g.fillRect(x - 8, 16, 1, HEIGHT - 32);
-		g.setColor(new Color(0, 0, 0, 120));
-		g.fillRect(x - 7, 16, 1, HEIGHT - 32);
+		int s = 40;
+		int x = WIDTH - 14 - s;
+		int y = 14;
+		boolean complete = p.kind == Kind.COMPLETE || p.kind == Kind.TEAMMATE;
 
-		g.setColor(INK);
-		g.fillRoundRect(x - 1, y - 1, w + 2, h + 2, 8, 8);
-		g.setPaint(new GradientPaint(0, y, new Color(0x2A, 0x21, 0x15), 0, y + h, new Color(0x16, 0x11, 0x0B)));
-		g.fillRoundRect(x, y, w, h, 7, 7);
-		g.setPaint(new GradientPaint(0, y, GOLD_LIGHT, 0, y + h, GOLD_DARK));
-		g.drawRoundRect(x, y, w - 1, h - 1, 7, 7);
+		g.setColor(alpha(INK, 200));
+		g.fillRoundRect(x - 1, y, s + 2, s + 2, 9, 9);
+		g.setPaint(new GradientPaint(0, y, brighter(tier.bright), 0, y + s, tier.bright.darker()));
+		g.fillRoundRect(x, y - 1, s, s, 8, 8);
+		g.setColor(alpha(Color.WHITE, 70));
+		g.drawRoundRect(x, y - 1, s - 1, s - 1, 8, 8);
 
-		g.setFont(FontManager.getRunescapeBoldFont().deriveFont(Font.BOLD, 22f));
-		String n = "+" + points;
+		g.setFont(FontManager.getRunescapeBoldFont().deriveFont(Font.BOLD, complete ? 22f : 20f));
+		String n = (complete ? "+" : "") + p.points;
 		FontMetrics fm = g.getFontMetrics();
-		int nx = x + w / 2 - fm.stringWidth(n) / 2;
-		g.setColor(INK);
-		g.drawString(n, nx + 1, y + 26);
-		g.setColor(accent);
-		g.drawString(n, nx, y + 25);
+		int nx = x + s / 2 - fm.stringWidth(n) / 2;
+		int ny = y + s / 2 + fm.getAscent() / 2 - 4;
+		g.setColor(alpha(INK, 180));
+		g.drawString(n, nx + 1, ny + 1);
+		g.setColor(Color.WHITE);
+		g.drawString(n, nx, ny);
 
 		g.setFont(FontManager.getRunescapeSmallFont());
-		String l = points == 1 ? "PT" : "PTS";
-		fm = g.getFontMetrics();
-		int lx = x + w / 2 - fm.stringWidth(l) / 2;
+		String l = p.points == 1 ? "PT" : "PTS";
+		int lx = x + s / 2 - g.getFontMetrics().stringWidth(l) / 2;
 		g.setColor(INK);
-		g.drawString(l, lx + 1, y + 39);
-		g.setColor(MUTED);
-		g.drawString(l, lx, y + 38);
+		g.drawString(l, lx + 1, y + s + 13);
+		g.setColor(tier.light);
+		g.drawString(l, lx, y + s + 12);
 	}
 
-	private static void bar(Graphics2D g, int x, int y, int w, int count, int needed)
+	/** Progress bar with the count written beside it (readable on every tier colour). */
+	private static void bar(Graphics2D g, int x, int y, int w, int count, int needed, Tier tier)
 	{
-		int h = 9;
+		g.setFont(FontManager.getRunescapeBoldFont());
+		String label = count + "/" + needed;
+		int labelW = g.getFontMetrics().stringWidth(label);
+		int bw = w - labelW - 8;
+		int h = 8;
 		g.setColor(INK);
-		g.fillRoundRect(x - 1, y - 1, w + 2, h + 2, 5, 5);
-		g.setColor(new Color(0x15, 0x11, 0x0C));
-		g.fillRoundRect(x, y, w, h, 4, 4);
-		int fill = Math.round(w * Math.min(1f, count / (float) needed));
+		g.fillRoundRect(x - 1, y - 1, bw + 2, h + 2, 6, 6);
+		g.setColor(new Color(0x15, 0x11, 0x13));
+		g.fillRoundRect(x, y, bw, h, 5, 5);
+		int fill = Math.round(bw * Math.min(1f, count / (float) needed));
 		if (fill > 0)
 		{
-			g.setPaint(new GradientPaint(0, y, GREEN, 0, y + h, GREEN_DARK));
-			g.fillRoundRect(x, y, fill, h, 4, 4);
-			g.setColor(new Color(255, 255, 255, 60));
+			g.setPaint(new GradientPaint(0, y, brighter(tier.bright), 0, y + h, tier.bright.darker()));
+			g.fillRoundRect(x, y, fill, h, 5, 5);
+			g.setColor(alpha(Color.WHITE, 70));
 			g.fillRect(x + 2, y + 1, Math.max(0, fill - 4), 2);
 		}
-		// Tick marks every 10%.
-		g.setColor(new Color(0, 0, 0, 90));
+		g.setColor(alpha(INK, 90));
 		for (int i = 1; i < 10; i++)
 		{
-			int tx = x + w * i / 10;
-			g.fillRect(tx, y + 1, 1, h - 2);
+			g.fillRect(x + bw * i / 10, y + 1, 1, h - 2);
 		}
-		g.setFont(FontManager.getRunescapeSmallFont());
-		String label = count + " / " + needed;
-		FontMetrics fm = g.getFontMetrics();
-		int lx = x + w / 2 - fm.stringWidth(label) / 2;
+		int lx = x + bw + 8;
+		int ly = y + h + 1;
 		g.setColor(INK);
-		g.drawString(label, lx + 1, y + h);
-		g.setColor(Color.WHITE);
-		g.drawString(label, lx, y + h - 1);
+		g.drawString(label, lx + 1, ly + 1);
+		g.setColor(tier.light);
+		g.drawString(label, lx, ly);
 	}
 
 	/** A bright band sweeping across once, just after the popup appears. */
@@ -394,8 +405,8 @@ class BingoPopupOverlay extends Overlay
 		float t = (age - start) / (float) dur;
 		int x = Math.round(-80 + (WIDTH + 160) * t);
 		Shape oldClip = g.getClip();
-		g.clipRect(3, 3, WIDTH - 7, HEIGHT - 7);
-		g.setPaint(new GradientPaint(x - 40, 0, new Color(255, 240, 200, 0), x, 0, new Color(255, 240, 200, 70), true));
+		g.clip(cardShape());
+		g.setPaint(new GradientPaint(x - 40, 0, new Color(255, 245, 220, 0), x, 0, new Color(255, 245, 220, 80), true));
 		g.fillPolygon(new int[]{x - 40, x + 10, x + 40, x - 10}, new int[]{0, 0, HEIGHT, HEIGHT}, 4);
 		g.setClip(oldClip);
 	}
@@ -413,6 +424,16 @@ class BingoPopupOverlay extends Overlay
 		g.drawString(t, x + 1, y + 1);
 		g.setColor(color);
 		g.drawString(t, x, y);
+	}
+
+	private static Color alpha(Color c, int a)
+	{
+		return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.max(0, Math.min(255, a)));
+	}
+
+	private static Color brighter(Color c)
+	{
+		return new Color(Math.min(255, c.getRed() + 40), Math.min(255, c.getGreen() + 40), Math.min(255, c.getBlue() + 40));
 	}
 
 	private static float easeOut(float t)
