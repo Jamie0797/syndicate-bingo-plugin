@@ -1,0 +1,17 @@
+// Gradle init script: preview renders of the plugin UI without the game client.
+//   ./gradlew -I tools/preview.gradle popupPreview    -> build/popup-preview.png, build/popup-guide.png
+//   ./gradlew -I tools/preview.gradle sidebarPreview  -> build/sidebar-preview.png
+// sidebarPreview needs build/preview-team.json and item sprites in build/icons/<id>.png
+// (sprites: https://static.runelite.net/cache/item/icon/<id>.png).
+allprojects {
+  afterEvaluate {
+    ['popupPreview': 'com.syndicatebingo.PopupPreview', 'sidebarPreview': 'com.syndicatebingo.SidebarPreview'].each { name, main ->
+      tasks.register(name, JavaExec) {
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = main
+        workingDir = projectDir
+        systemProperty 'java.awt.headless', 'true'
+      }
+    }
+  }
+}

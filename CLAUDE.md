@@ -18,10 +18,10 @@ export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-11.0.33.10-hotspot"
 ```
 - If the build fails with "Unable to delete directory", a dev client is still open: stop it, `rm -rf build`.
 - Before relaunching, stop the previous `gradlew run` task.
-- Preview renders without the game (Java 11, headless), using an init script that registers a JavaExec task
-  with the test runtime classpath:
-  - `PopupPreview` writes `build/popup-preview.png`.
-  - `SidebarPreview` writes `build/sidebar-preview.png`. It needs `build/preview-team.json` and `build/icons/`.
+- Preview renders without the game (Java 11, headless):
+  `./gradlew -I tools/preview.gradle popupPreview` (or `sidebarPreview`). Details are in `tools/preview.gradle`.
+- Install guide images: `docs/guide/install.html` and `features.html`. Serve that folder locally, capture at
+  1200x675 with Playwright, and save as `1-setup.png` and `2-what-you-get.png`.
 
 ## How it fits together
 - `SyndicateBingoPlugin` - events (NpcLootReceived, LootReceived, ChatMessage for pets and the collection log),
