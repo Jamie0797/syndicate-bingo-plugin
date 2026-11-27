@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Syndicate Bingo - setup</title>
+<style>
+  @font-face { font-family: Geist; src: url(geist.woff2) format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 675px; background: #0d0c11; color: #f4f3f6; font-family: Geist, "Segoe UI", sans-serif; overflow: hidden; }
+  .frame { position: relative; height: 100%; padding: 56px 64px; background: radial-gradient(900px 420px at 85% -10%, rgba(233,185,73,.10), transparent 70%); }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 17px; font-weight: 600; color: #b9b4c2; }
+  .brand img { width: 36px; height: 36px; border-radius: 9px; }
+  h1 { margin-top: 26px; font-size: 54px; font-weight: 700; letter-spacing: -0.03em; }
+  .sub { margin-top: 10px; font-size: 21px; color: #a9a3b4; }
+  .steps { margin-top: 44px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .step { background: #17161d; border: 1px solid rgba(255,255,255,.08); border-radius: 18px; padding: 26px; }
+  .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(233,185,73,.14); color: #f0c55a; font-weight: 700; font-size: 17px; }
+  .step h2 { margin-top: 14px; font-size: 25px; font-weight: 650; letter-spacing: -0.01em; }
+  .step p { margin-top: 6px; font-size: 16px; color: #a9a3b4; }
+  .ui { margin-top: 20px; background: #0f0e13; border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 14px; }
+  .search { display: flex; align-items: center; gap: 10px; background: #1c1b22; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; padding: 10px 12px; font-size: 15px; }
+  .search svg { width: 16px; height: 16px; opacity: .6; }
+  .result { margin-top: 12px; display: flex; align-items: center; gap: 12px; }
+  .result img { width: 40px; height: 40px; border-radius: 9px; }
+  .result .t { flex: 1; } .result .t b { display: block; font-size: 16px; } .result .t span { font-size: 13px; color: #8f8a99; }
+  .btn { background: #e9b949; color: #2a1d04; font-weight: 650; font-size: 14px; padding: 9px 16px; border-radius: 8px; }
+  .row { display: flex; align-items: center; justify-content: space-between; padding: 10px 4px; font-size: 16px; }
+  .row + .row { border-top: 1px solid rgba(255,255,255,.06); color: #8f8a99; }
+  .toggle { width: 44px; height: 24px; border-radius: 99px; background: #e9b949; position: relative; box-shadow: 0 0 0 4px rgba(233,185,73,.15); }
+  .toggle::after { content: ""; position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #2a1d04; }
+  .toggle.off { background: #2b2a33; box-shadow: none; } .toggle.off::after { left: 3px; right: auto; background: #6d6877; }
+  .foot { position: absolute; left: 64px; right: 64px; bottom: 40px; font-size: 16px; color: #8f8a99; display: flex; justify-content: space-between; }
+  .foot b { color: #f0c55a; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="brand"><img src="icon.png" alt="">Syndicate Bingo</div>
+  <h1>Set up in two steps</h1>
+  <p class="sub">The RuneLite plugin that tracks your bingo drops for you.</p>
+  <div class="steps">
+    <div class="step">
+      <span class="num">1</span>
+      <h2>Install from the Plugin Hub</h2>
+      <p>RuneLite settings, then Plugin Hub. Search for it and press Install.</p>
+      <div class="ui">
+        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Syndicate Bingo</div>
+        <div class="result"><img src="icon.png" alt=""><div class="t"><b>Syndicate Bingo</b><span>Clan bingo helper for the Syndicate clan</span></div><span class="btn">Install</span></div>
+      </div>
+    </div>
+    <div class="step">
+      <span class="num">2</span>
+      <h2>Turn on Connect</h2>
+      <p>In the plugin's settings. Accept the pop-up: it means the plugin talks to our bingo site.</p>
+      <div class="ui">
+        <div class="row"><span>Connect to Syndicate Bingo</span><span class="toggle"></span></div>
+        <div class="row"><span>Show codeword overlay</span><span class="toggle"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Screenshots, the codeword and your team board then work by themselves.</span><b>No sign-up needed</b></div>
+</div>
+</body>
+</html>

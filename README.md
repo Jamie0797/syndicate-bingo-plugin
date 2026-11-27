@@ -1,21 +1,54 @@
-# Syndicate Bingo (RuneLite plugin)
+# Syndicate Bingo
 
-Clan bingo helper for the Syndicate clan. This is the player plugin, separate from the private Syndicate Clan admin plugin.
+Clan bingo for the Syndicate clan. Your tile drops are tracked automatically, screenshotted with proof, and
+shown on your team's board, in game and on the website.
 
-- Downloads the current board's tile list from https://syndicate-bingo.netlify.app/api/board. This is opt-in: off by default, with RuneLite's standard third-party warning.
-- Flags your own loot that counts for a tile: NPC drops, raid and other chests, pets, and new collection log slots. It posts a chat line naming the tile.
-- Takes a full-client screenshot two ticks after a flagged drop, into the RuneLite screenshots folder under `Syndicate Bingo`.
-- Shows an overlay with the event codeword, your name and the UTC date and time, so every screenshot carries proof of when it was taken.
+## Setup
 
-Not yet: sending drops to the site. That comes with account linking (phase 2/3).
+1. Install **Syndicate Bingo** from the Plugin Hub.
+2. In its settings, turn on **Connect to Syndicate Bingo**.
 
-## Development
+That's it. The codeword appears on screen by itself when the event starts.
 
-JDK 11. Run the dev client with `./gradlew run` (`gradlew.bat run` on Windows), then log in using RuneLite's "Using Jagex Accounts" guide.
+## What it does
 
-## Testing without a real tile drop
+- **Tracks tile drops**: boss loot, raid and minigame chests, pets and new collection log slots that count
+  for a bingo tile are sent to the clan's bingo site.
+- **Takes the proof screenshot** with the event codeword, your name and the UTC time on screen.
+- **Popups** when you or a teammate complete a tile, and progress on set tiles (for example 3 / 5 Barrows).
+- **Team board in the sidebar**: your team's tiles, score and who got what. Updates within seconds.
+- **Stays quiet** about tiles your team has already completed.
 
-Settings > Syndicate Bingo > Advanced > **Test item**: type an everyday item
-(for example `Bones`). Getting that item as loot then posts the chat line and
-takes the screenshot, even with the board download off and outside the event.
-Clear the box afterwards.
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Connect to Syndicate Bingo | Off | Turns the plugin on for the bingo. Shows RuneLite's third-party server warning. |
+| Show codeword overlay | On | Codeword, your name and UTC time on screen during the event. |
+| Screenshot tile drops | On | Saves a screenshot to your RuneLite screenshots folder and attaches it to the drop. |
+| Popups | On | Tile complete and progress popups. |
+| Chat messages for drops | Off | Also post tile drops in the chat box. |
+| Advanced | | Codeword override, test item, practice board. Most players never need these. |
+
+## Data and privacy
+
+Only while **Connect to Syndicate Bingo** is on, the plugin talks to `syndicate-bingo.netlify.app`, the clan's
+bingo site:
+
+- **Downloads** the bingo board, the event codeword (only during the event) and your own team's progress.
+- **Sends**, for drops that count for a tile: your RSN, the item, the quantity, the time, and the screenshot.
+- **On login**: your RSN and a random install key made on first connect, so only your computer can send drops
+  for your RSN.
+
+It sends nothing else: no account details, no bank or inventory, nothing about other players. Drops are only
+accepted from players on a bingo team. As with any website, the server can see your IP address. That is what
+RuneLite's warning on the Connect setting is about.
+
+## For clan admins
+
+Events, teams and drop reviews are managed on the bingo site's staff page. Players who change PC may need an
+admin to reset their RSN link (Staff, then Plugin players).
+
+## License
+
+BSD 2-Clause. See `LICENSE`.

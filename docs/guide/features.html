@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Syndicate Bingo - what you get</title>
+<style>
+  @font-face { font-family: Geist; src: url(geist.woff2) format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 675px; background: #0d0c11; color: #f4f3f6; font-family: Geist, "Segoe UI", sans-serif; overflow: hidden; }
+  .frame { position: relative; height: 100%; padding: 56px 64px; display: grid; grid-template-columns: 1fr 300px; gap: 48px;
+    background: radial-gradient(800px 420px at 20% 110%, rgba(229,65,77,.10), transparent 70%), radial-gradient(700px 380px at 90% -10%, rgba(233,185,73,.09), transparent 70%); }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 17px; font-weight: 600; color: #b9b4c2; }
+  .brand img { width: 36px; height: 36px; border-radius: 9px; }
+  h1 { margin-top: 26px; font-size: 50px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; }
+  ul { margin-top: 26px; padding: 0; list-style: none; display: grid; gap: 12px; font-size: 19px; color: #cfcad8; }
+  li { display: flex; gap: 12px; align-items: baseline; }
+  li::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: #e9b949; transform: translateY(-2px); flex: none; }
+  .popups { margin-top: 24px; width: 480px; }
+  .side { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,.08); height: 563px; background: #1e1e1e; }
+  .side img { width: 300px; display: block; image-rendering: pixelated; }
+  .side::after { content: ""; position: absolute; inset: auto 0 0 0; height: 130px; background: linear-gradient(transparent, #0d0c11 70%); }
+  .cap { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; z-index: 1; font-size: 14px; color: #a9a3b4; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div>
+    <div class="brand"><img src="icon.png" alt="">Syndicate Bingo</div>
+    <h1>Your drops, tracked<br>and proven for you</h1>
+    <ul>
+      <li>Tile drops sent to the bingo site the moment they land</li>
+      <li>Proof screenshot with the codeword, taken automatically</li>
+      <li>Popups when you or a teammate complete a tile</li>
+    </ul>
+    <img class="popups" src="popups.png" alt="Tile complete and tile progress popups">
+  </div>
+  <div class="side">
+    <img src="sidebar.png" alt="Team board in the RuneLite sidebar">
+    <span class="cap">Your team board, in the sidebar</span>
+  </div>
+</div>
+</body>
+</html>
