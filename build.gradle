@@ -41,6 +41,11 @@ tasks.register('run', JavaExec) {
 
 	jvmArgs "-ea"
 	args "--developer-mode", "--debug"
+	// Drop points against the local test server: ./gradlew run -PpointsApi=http://localhost:8787
+	if (project.hasProperty('pointsApi'))
+	{
+		systemProperty 'syndicate.pointsApi', project.property('pointsApi')
+	}
 }
 
 tasks.register('shadowJar', Jar) {

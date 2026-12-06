@@ -49,3 +49,17 @@ export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-11.0.33.10-hotspot"
    - `commit=<full sha>`
 3. Open the PR, ending the description with `Generated-by: Claude Code`.
 4. Updates: bump `commit=` in a new PR.
+
+## Drop points (built 2026-12-06, not pushed, bot untouched)
+- `PointsSender` + config section "Drop points" (`points` switch, off by default with the warning; `pointsCode`).
+- Link: one-time code -> `POST /api/points/link` {code, rsn, accountHash} -> {linkId, key, rsn, minValue}.
+  Stored per account in config key `pointsLink_<accountHash>` (never shown, never sent again).
+- Drops: `POST /api/points/drop`, headers x-link, x-ts, x-sig = hex HMAC-SHA256(key, ts + "." + body).
+  The server prices items itself and decides points; the plugin only skips items under `minValue`.
+- Server: https://osrsthesyndicate.netlify.app (Projectssyndicate-site, its own runbook). The bot collects from it outbound only.
+  Override for the local test server with `-PpointsApi=...` on `./gradlew run`.
+- Test: `node tools/points-test-server.mjs` (1 gp = 1 point; `--real` = 1 per 1M), page at http://localhost:8787,
+  then `./gradlew run -PpointsApi=http://localhost:8787`. Data in tools/.points-test (git-ignored).
+- Optional Discord output for testing: put a webhook URL in tools/.points-test/webhook.txt (git-ignored). Test only;
+  the live version posts as the bot, and points never come from reading Discord messages.
+- Tested in game 2026-12-06 (link, drops, unlinked alt, server down then resend, Discord cards): all passed.

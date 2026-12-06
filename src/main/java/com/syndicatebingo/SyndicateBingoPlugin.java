@@ -137,6 +137,9 @@ public class SyndicateBingoPlugin extends Plugin
 	private DropSender sender;
 
 	@Inject
+	private PointsSender points;
+
+	@Inject
 	private BingoPopupOverlay popups;
 
 	@Inject
@@ -188,9 +191,18 @@ public class SyndicateBingoPlugin extends Plugin
 	private final Map<String, Integer> recentCollog = new HashMap<>();
 	private int tick;
 
+	/** Drop points: chat lines from the points server, posted on the next tick. */
+	private final Queue<String> pointsChat = new ConcurrentLinkedQueue<>();
+	/** A link code was entered: link the logged-in account on the next tick. */
+	private volatile boolean linkPending;
+	/** Accounts already reminded this session that they are not linked for points. */
+	private final Set<Long> pointsReminded = new HashSet<>();
+
 	@Override
 	protected void startUp() throws Exception
 	{
+		points.setChat(pointsChat::add);
+		linkPending = !config.pointsCode().trim().isEmpty();
 		overlayManager.add(overlay);
 		overlayManager.add(popups);
 		panel = new BingoPanel(this::refreshProgress, itemManager::getImage);
@@ -238,11 +250,21 @@ public class SyndicateBingoPlugin extends Plugin
 		petNameWait = -1;
 		recentLoot.clear();
 		recentCollog.clear();
+		points.clear();
+		pointsChat.clear();
+		pointsReminded.clear();
+		linkPending = false;
 	}
 
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
+		if (SyndicateBingoConfig.GROUP.equals(event.getGroup())
+			&& ("pointsCode".equals(event.getKey()) || "points".equals(event.getKey())))
+		{
+			linkPending = !config.pointsCode().trim().isEmpty();
+			return;
+		}
 		if (!SyndicateBingoConfig.GROUP.equals(event.getGroup())
 			|| !("connect".equals(event.getKey()) || "practiceBoard".equals(event.getKey())))
 		{
@@ -434,6 +456,7 @@ public class SyndicateBingoPlugin extends Plugin
 	public void onNpcLootReceived(NpcLootReceived event)
 	{
 		handleLoot(event.getItems());
+		pointsLoot(event.getItems(), event.getNpc().getName());
 	}
 
 	@Subscribe
@@ -447,6 +470,35 @@ public class SyndicateBingoPlugin extends Plugin
 			return;
 		}
 		handleLoot(event.getItems());
+		pointsLoot(event.getItems(), event.getName());
+	}
+
+	/** Drop points: report each valuable item to the points server, which awards the points. */
+	private void pointsLoot(Collection<ItemStack> items, String source)
+	{
+		if (!config.points())
+		{
+			return;
+		}
+		Player me = client.getLocalPlayer();
+		long accountHash = client.getAccountHash();
+		PointsSender.Link link = points.link(accountHash);
+		if (me == null || me.getName() == null || link == null)
+		{
+			return;
+		}
+		for (ItemStack stack : items)
+		{
+			int id = itemManager.canonicalize(stack.getId());
+			long value = (long) itemManager.getItemPrice(id) * stack.getQuantity();
+			if (value <= 0 || value < link.getMinValue())
+			{
+				continue;
+			}
+			String name = itemManager.getItemComposition(id).getName();
+			points.send(new PointsSender.Drop(accountHash, DropSender.cleanName(me.getName()), id, name,
+				stack.getQuantity(), value, source == null ? "" : source));
+		}
 	}
 
 	private void handleLoot(Collection<ItemStack> items)
@@ -503,6 +555,32 @@ public class SyndicateBingoPlugin extends Plugin
 			for (String line = pendingChat.poll(); line != null; line = pendingChat.poll())
 			{
 				announce(line, null);
+			}
+			for (String line = pointsChat.poll(); line != null; line = pointsChat.poll())
+			{
+				chatLine("Drop points: ", line);
+			}
+		}
+
+		if (config.points())
+		{
+			points.retryDue();
+			Player me = client.getLocalPlayer();
+			String name = me == null ? null : DropSender.cleanName(me.getName());
+			long accountHash = client.getAccountHash();
+			if (name != null && !name.isEmpty() && accountHash != -1)
+			{
+				String code = config.pointsCode().trim();
+				if (linkPending && !code.isEmpty())
+				{
+					linkPending = false;
+					points.linkAccount(code, name, accountHash);
+				}
+				else if (code.isEmpty() && points.link(accountHash) == null && pointsReminded.add(accountHash))
+				{
+					chatLine("Drop points: ", name + " is not linked yet. Get a link code from the clan Discord"
+						+ " and paste it into this plugin's 'Link code' setting.");
+				}
 			}
 		}
 
@@ -812,9 +890,20 @@ public class SyndicateBingoPlugin extends Plugin
 	/** Posts a chat line; with a screenshot label, also schedules a screenshot. */
 	private void announce(String text, String screenshotLabel)
 	{
+		chatLine("Syndicate Bingo: ", text);
+
+		if (screenshotLabel != null && config.screenshots() && screenshotIn < 0)
+		{
+			screenshotName = "Bingo " + screenshotLabel.replaceAll("[^A-Za-z0-9 '()-]", "") + " " + FILE_TIME.format(Instant.now());
+			screenshotIn = SCREENSHOT_DELAY_TICKS;
+		}
+	}
+
+	private void chatLine(String label, String text)
+	{
 		String message = new ChatMessageBuilder()
 			.append(ChatColorType.HIGHLIGHT)
-			.append("Syndicate Bingo: ")
+			.append(label)
 			.append(ChatColorType.NORMAL)
 			.append(text)
 			.build();
@@ -822,12 +911,6 @@ public class SyndicateBingoPlugin extends Plugin
 			.type(ChatMessageType.GAMEMESSAGE)
 			.runeLiteFormattedMessage(message)
 			.build());
-
-		if (screenshotLabel != null && config.screenshots() && screenshotIn < 0)
-		{
-			screenshotName = "Bingo " + screenshotLabel.replaceAll("[^A-Za-z0-9 '()-]", "") + " " + FILE_TIME.format(Instant.now());
-			screenshotIn = SCREENSHOT_DELAY_TICKS;
-		}
 	}
 
 	private void takeScreenshot(String fileName, List<DropSender.Drop> drops)

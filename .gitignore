@@ -10,3 +10,4 @@ nbproject/
 *.class
 .vscode/
 bin/
+tools/.points-test/

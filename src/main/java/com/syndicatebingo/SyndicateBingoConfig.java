@@ -67,6 +67,40 @@ public interface SyndicateBingoConfig extends Config
 	}
 
 	@ConfigSection(
+		name = "Drop points",
+		description = "Clan drop points: your own drops earn points on the clan leaderboard",
+		position = 6
+	)
+	String pointsSection = "points";
+
+	@ConfigItem(
+		keyName = "points",
+		name = "Track drop points",
+		description = "Send your own valuable drops to the clan points server, which awards your points."
+			+ " Each account is linked once with a code from the clan Discord",
+		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
+		position = 7,
+		section = pointsSection
+	)
+	default boolean points()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "pointsCode",
+		name = "Link code",
+		description = "Paste the one-time code from the clan Discord while logged in, to link this account."
+			+ " It clears itself once linked",
+		position = 8,
+		section = pointsSection
+	)
+	default String pointsCode()
+	{
+		return "";
+	}
+
+	@ConfigSection(
 		name = "Advanced",
 		description = "Settings most players never need",
 		position = 10,
