@@ -33,11 +33,13 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JToolTip;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.AsyncBufferedImage;
+import org.apache.commons.text.StringEscapeUtils;
 
 /**
  * Sidebar: the player's own team board, drawn like the clan's board image.
@@ -77,6 +79,9 @@ class BingoPanel extends PluginPanel
 		kicker.setForeground(new Color(0xE0, 0x2A, 0x45));
 		title.setFont(FontManager.getRunescapeBoldFont().deriveFont(Font.BOLD, 20f));
 		title.setForeground(GOLD);
+		// Team name and score come from the server: plain text only, never HTML.
+		title.putClientProperty("html.disable", Boolean.TRUE);
+		score.putClientProperty("html.disable", Boolean.TRUE);
 		score.setFont(FontManager.getRunescapeBoldFont());
 		score.setForeground(Color.WHITE);
 		members.setForeground(MUTED);
@@ -112,7 +117,7 @@ class BingoPanel extends PluginPanel
 		progress = null;
 		title.setText("The Board");
 		score.setText("");
-		members.setText(html(text, MUTED));
+		members.setText(html(esc(text), MUTED));
 		grid.removeAll();
 		detail.setText("");
 		revalidate();
@@ -135,7 +140,7 @@ class BingoPanel extends PluginPanel
 		title.setText(p.getTeam());
 		long done = p.getTiles().stream().filter(DropSender.TeamTile::isDone).count();
 		score.setText(p.getScore() + " / " + p.getMaxScore() + " pts    " + done + "/" + p.getTiles().size() + " tiles");
-		members.setText(html(String.join(", ", p.getMembers()), MUTED));
+		members.setText(html(esc(String.join(", ", p.getMembers())), MUTED));
 		grid.removeAll();
 		for (DropSender.TeamTile t : p.getTiles())
 		{
@@ -183,6 +188,15 @@ class BingoPanel extends PluginPanel
 					BingoPanel.this.update(progress);
 				}
 			});
+		}
+
+		/** Tile names come from the server: show the tooltip as plain text. */
+		@Override
+		public JToolTip createToolTip()
+		{
+			JToolTip tip = super.createToolTip();
+			tip.putClientProperty("html.disable", Boolean.TRUE);
+			return tip;
 		}
 
 		@Override
@@ -362,7 +376,7 @@ class BingoPanel extends PluginPanel
 
 	private static String esc(String s)
 	{
-		return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+		return s == null ? "" : StringEscapeUtils.escapeHtml4(s);
 	}
 
 	private static Color alpha(Color c, int a)
