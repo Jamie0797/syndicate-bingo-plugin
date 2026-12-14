@@ -1,12 +1,12 @@
-# Syndicate Bingo
+# The Syndicate
 
-Clan bingo for the Syndicate clan. Your tile drops are tracked automatically, screenshotted with proof, and
+The plugin for the Syndicate clan: clan bingo and drop points. Your tile drops are tracked automatically, screenshotted with proof, and
 shown on your team's board, in game and on the website.
 
 ## Setup
 
-1. Install **Syndicate Bingo** from the Plugin Hub.
-2. In its settings, turn on **Connect to Syndicate Bingo**.
+1. Install **The Syndicate** from the Plugin Hub.
+2. In its settings, turn on **Connect to The Syndicate**.
 
 That's it. The codeword appears on screen by itself when the event starts.
 
@@ -25,18 +25,17 @@ That's it. The codeword appears on screen by itself when the event starts.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Connect to Syndicate Bingo | Off | Turns the plugin on for the bingo. Shows RuneLite's third-party server warning. |
+| Connect to The Syndicate | Off | Turns the plugin on for the bingo. Shows RuneLite's third-party server warning. |
 | Show codeword overlay | On | Codeword, your name and UTC time on screen during the event. |
 | Screenshot tile drops | On | Saves a screenshot to your RuneLite screenshots folder and attaches it to the drop. |
 | Popups | On | Tile complete and progress popups. |
 | Chat messages for drops | Off | Also post tile drops in the chat box. |
 | Track drop points | Off | Sends your own valuable drops to the clan site for drop points. Shows RuneLite's third-party server warning. |
 | Link code | | Paste the one-time code from `/points connect` while logged in. Clears itself once linked. |
-| Advanced | | Codeword override, test item, practice board. Most players never need these. |
 
 ## Data and privacy
 
-Only while **Connect to Syndicate Bingo** is on, the plugin talks to `syndicate-bingo.netlify.app`, the clan's
+Only while **Connect to The Syndicate** is on, the plugin talks to `syndicate-bingo.netlify.app`, the clan's
 bingo site:
 
 - **Downloads** the bingo board, the event codeword (only during the event) and your own team's progress.

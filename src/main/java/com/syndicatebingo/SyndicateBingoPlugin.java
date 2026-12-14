@@ -65,15 +65,12 @@ import okhttp3.ResponseBody;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Syndicate Bingo",
+	name = "The Syndicate",
 	description = "Syndicate clan bingo: flags drops that count for a tile, screenshots them and shows the event codeword",
 	tags = {"bingo", "clan", "event", "syndicate", "screenshot"}
 )
 public class SyndicateBingoPlugin extends Plugin
 {
-	/** The event the practice board setting points at (a test event on the site). */
-	static final String PRACTICE_EVENT = "test-lab";
-
 	private static final String COLLECTION_LOG_PREFIX = "New item added to your collection log:";
 	/** Ticks to wait before the screenshot, so the drop and the chat line are both on screen. */
 	private static final int SCREENSHOT_DELAY_TICKS = 2;
@@ -90,7 +87,7 @@ public class SyndicateBingoPlugin extends Plugin
 
 	enum Status
 	{
-		/** "Connect to Syndicate Bingo" is off. */
+		/** "Connect to The Syndicate" is off. */
 		OFF,
 		CONNECTING,
 		/** Connected, but no bingo is scheduled on the site. */
@@ -207,7 +204,7 @@ public class SyndicateBingoPlugin extends Plugin
 		overlayManager.add(popups);
 		panel = new BingoPanel(this::refreshProgress, itemManager::getImage);
 		navButton = NavigationButton.builder()
-			.tooltip("Syndicate Bingo")
+			.tooltip("The Syndicate")
 			.icon(icon())
 			.priority(8)
 			.panel(panel)
@@ -280,7 +277,7 @@ public class SyndicateBingoPlugin extends Plugin
 			status = Status.OFF;
 			teamProgress = null;
 			SwingUtilities.invokeLater(() -> panel.showMessage(
-				"Turn on 'Connect to Syndicate Bingo' in the plugin settings to see your team's board."));
+				"Turn on 'Connect to The Syndicate' in the plugin settings to see your team's board."));
 		}
 	}
 
@@ -320,7 +317,7 @@ public class SyndicateBingoPlugin extends Plugin
 		}
 		fetching = true;
 		lastFetchMs = System.currentTimeMillis();
-		String url = DropSender.SITE + "/api/board" + (config.practiceBoard() ? "?slug=" + PRACTICE_EVENT : "");
+		String url = DropSender.SITE + "/api/board";
 		Request request = new Request.Builder().url(url).build();
 		okHttpClient.newCall(request).enqueue(new Callback()
 		{
@@ -427,7 +424,7 @@ public class SyndicateBingoPlugin extends Plugin
 		return base + (start == null ? "" : "Starts " + START_TIME.format(start) + ". The codeword appears on screen when it starts.");
 	}
 
-	/** The codeword to show: the site's during the event, else the player's own override. */
+	/** The codeword to show: the site's, which it only sends while the event runs. */
 	String codeword()
 	{
 		BingoBoard b = board;
@@ -435,7 +432,7 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			return b.getCodeword().trim();
 		}
-		return config.codeword().trim();
+		return "";
 	}
 
 	@Subscribe
@@ -448,7 +445,7 @@ public class SyndicateBingoPlugin extends Plugin
 		if (event.getGameState() == GameState.LOGGED_IN && !config.connect() && !remindedToConnect)
 		{
 			remindedToConnect = true;
-			pendingChat.add("Not connected. To take part, turn on 'Connect to Syndicate Bingo' in this plugin's settings.");
+			pendingChat.add("Not connected. To take part, turn on 'Connect to The Syndicate' in this plugin's settings.");
 		}
 	}
 
@@ -680,7 +677,7 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			return null;
 		}
-		if (config.onlyDuringEvent() && !b.isRunning(Instant.now()))
+		if (!b.isRunning(Instant.now()))
 		{
 			return null;
 		}
@@ -764,19 +761,9 @@ public class SyndicateBingoPlugin extends Plugin
 		doneTiles = next;
 	}
 
-	static boolean isTestItem(String testItem, String itemName)
-	{
-		String want = BingoBoard.norm(testItem);
-		return !want.isEmpty() && want.equals(BingoBoard.norm(itemName));
-	}
-
 	private void flag(String itemName, int quantity, boolean isPet, boolean fromCollectionLog, int itemId)
 	{
 		List<String> labels = new ArrayList<>();
-		if (isTestItem(config.testItem(), itemName))
-		{
-			labels.add("the TEST tile (Test item setting)");
-		}
 		BingoBoard b = activeBoard();
 		List<BingoBoard.Tile> open = new ArrayList<>();
 		if (b != null)

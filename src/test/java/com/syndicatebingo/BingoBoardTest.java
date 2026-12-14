@@ -72,15 +72,6 @@ public class BingoBoardTest
 	}
 
 	@Test
-	public void testItemSetting()
-	{
-		assertTrue(SyndicateBingoPlugin.isTestItem("Bones", "bones"));
-		assertTrue(SyndicateBingoPlugin.isTestItem(" bones ", "Bones"));
-		assertFalse(SyndicateBingoPlugin.isTestItem("", "Bones"));
-		assertFalse(SyndicateBingoPlugin.isTestItem("Bones", "Big bones"));
-	}
-
-	@Test
 	public void petMessages()
 	{
 		assertTrue(SyndicateBingoPlugin.isPetMessage("You have a funny feeling like you're being followed."));

@@ -108,7 +108,7 @@ class BingoPanel extends PluginPanel
 
 		add(top, BorderLayout.NORTH);
 		add(body, BorderLayout.CENTER);
-		showMessage("Turn on 'Connect to Syndicate Bingo' in the plugin settings to see your team's board.");
+		showMessage("Turn on 'Connect to The Syndicate' in the plugin settings to see your team's board.");
 	}
 
 	/** Call on the Swing thread. */

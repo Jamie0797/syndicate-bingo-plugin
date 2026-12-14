@@ -54,8 +54,7 @@ class BingoOverlay extends OverlayPanel
 		Instant now = Instant.now();
 		boolean running = board != null && board.isRunning(now);
 		String code = plugin.codeword();
-		// A typed-in codeword means the player wants the proof panel regardless.
-		boolean proofPanel = running || !config.codeword().trim().isEmpty();
+		boolean proofPanel = running;
 
 		// A short status line: left label, optional right value.
 		String statusText = null;

@@ -32,17 +32,19 @@ export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-11.0.33.10-hotspot"
 - `BingoPanel` - sidebar team board.
 - `BingoPopupOverlay` - tier-coloured popups.
 - `BingoOverlay` - codeword, name and UTC time overlay.
-- The board comes from `/api/board` (the current event), or `?slug=test-lab` when the Advanced "Practice board"
-  setting is on.
+- The board always comes from `/api/board` (the site's current event). The Advanced section (codeword override,
+  only-during-event, test item, practice board) was removed 2026-12-14: drops count only while the event runs.
+- Hub name is "The Syndicate" (displayName); the config group stays `syndicatebingo` so installs keep settings.
 
 ## Test flow for the user
-1. Practice board on.
-2. test-lab on the practice board: `node ../syndicate-bingo/scripts/bingo.mjs board test-lab practice`.
+1. Make a test event current (test events may be current since 2026-12-14):
+   `node ../syndicate-bingo/scripts/bingo.mjs current test-lab`, on the practice board, running now.
+2. Put the testers' RSNs on its teams. Switch `current` back to the real event before it starts.
 3. Restart it: `node ../syndicate-bingo/scripts/bingo.mjs restart test-lab`.
 4. The user kills chickens and cows; tiles, popups and the site update within seconds.
 5. Teammate popups: add a test drop for RedTester1 with `bingo.mjs testdrop`.
 
-## Plugin Hub submission (not done yet; needs the user's GitHub account)
+## Plugin Hub (approved and merged 2026-12-14, PR runelite/plugin-hub#21430)
 1. Push this repo, public, under the user's GitHub. The README is the Hub listing text.
 2. Fork runelite/plugin-hub and add `plugins/syndicate-bingo` containing two lines:
    - `repository=https://github.com/<user>/<repo>.git`

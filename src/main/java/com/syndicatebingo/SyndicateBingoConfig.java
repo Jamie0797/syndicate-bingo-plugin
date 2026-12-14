@@ -12,8 +12,8 @@ public interface SyndicateBingoConfig extends Config
 
 	@ConfigItem(
 		keyName = "connect",
-		name = "Connect to Syndicate Bingo",
-		description = "Turn on to take part: gets the bingo tiles and the event codeword from the Syndicate Bingo site",
+		name = "Connect to The Syndicate",
+		description = "Turn on to take part: gets the bingo tiles and the event codeword from the Syndicate clan site",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
 		position = 1
 	)
@@ -98,63 +98,6 @@ public interface SyndicateBingoConfig extends Config
 	default String pointsCode()
 	{
 		return "";
-	}
-
-	@ConfigSection(
-		name = "Advanced",
-		description = "Settings most players never need",
-		position = 10,
-		closedByDefault = true
-	)
-	String advancedSection = "advanced";
-
-	@ConfigItem(
-		keyName = "codeword",
-		name = "Codeword override",
-		description = "Only needed if you are not connected. Normally the codeword appears by itself when the event starts",
-		position = 11,
-		section = advancedSection
-	)
-	default String codeword()
-	{
-		return "";
-	}
-
-	@ConfigItem(
-		keyName = "onlyDuringEvent",
-		name = "Only during the event",
-		description = "Only flag drops between the event's start and end. Turn off to test outside the event",
-		position = 12,
-		section = advancedSection
-	)
-	default boolean onlyDuringEvent()
-	{
-		return true;
-	}
-
-	@ConfigItem(
-		keyName = "testItem",
-		name = "Test item",
-		description = "Treat this item (for example Bones) as if it counted for a tile, to test the chat line and screenshot."
-			+ " Works without connecting and outside the event. Leave empty normally",
-		position = 13,
-		section = advancedSection
-	)
-	default String testItem()
-	{
-		return "";
-	}
-
-	@ConfigItem(
-		keyName = "practiceBoard",
-		name = "Practice board",
-		description = "Use the practice bingo (everyday items such as Bones and Feathers) instead of the real one. For testing only",
-		position = 14,
-		section = advancedSection
-	)
-	default boolean practiceBoard()
-	{
-		return false;
 	}
 
 	/**
