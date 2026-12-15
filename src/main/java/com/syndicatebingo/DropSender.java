@@ -117,8 +117,6 @@ class DropSender
 
 	/** Where chat lines go (the plugin posts them on the client thread). */
 	private Consumer<String> chat = s -> { };
-	/** Told when a drop is saved (the plugin decides whether to say so in chat). */
-	private Consumer<Drop> saved = d -> { };
 	/** Where team progress goes when the site reports it. */
 	private Consumer<Progress> progress = p -> { };
 
@@ -133,11 +131,6 @@ class DropSender
 	void setChat(Consumer<String> chat)
 	{
 		this.chat = chat;
-	}
-
-	void setSavedListener(Consumer<Drop> saved)
-	{
-		this.saved = saved;
 	}
 
 	void setProgressListener(Consumer<Progress> progress)
@@ -316,7 +309,6 @@ class DropSender
 				{
 					if (r.isSuccessful())
 					{
-						saved.accept(drop);
 						DropReply reply = readReply(r);
 						if (reply.progress != null && reply.progress.done != null)
 						{

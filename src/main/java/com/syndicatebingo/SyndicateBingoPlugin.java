@@ -78,6 +78,8 @@ public class SyndicateBingoPlugin extends Plugin
 	private static final int PET_NAME_WAIT_TICKS = 8;
 	/** The same item seen as loot and as a new collection log slot is one drop. */
 	private static final int SAME_DROP_TICKS = 10;
+	/** How long a collection log line waits for its loot, so both make one chat line. */
+	private static final int HELD_LINE_TICKS = 3;
 	/** How often the board is re-read while connected (it is small and cached by the site). */
 	private static final long REFRESH_MS = 10 * 60 * 1000L;
 	/** Faster re-read while waiting for something: a failed download, or the codeword at the start. */
@@ -146,6 +148,12 @@ public class SyndicateBingoPlugin extends Plugin
 	private NavigationButton navButton;
 	/** Latest team progress from the site (own team only). */
 	private volatile DropSender.Progress teamProgress;
+	/**
+	 * What the next team update is compared with to find teammates' new tiles. Null after a
+	 * logout: the first update after logging in is loaded quietly, so nothing that happened
+	 * while the player was away pops up.
+	 */
+	private volatile DropSender.Progress popupBaseline;
 	/** Quantities added locally to set tiles since the last progress from the site. */
 	private final Map<Integer, Integer> localAdded = new HashMap<>();
 
@@ -161,7 +169,7 @@ public class SyndicateBingoPlugin extends Plugin
 	private final Queue<String> pendingChat = new ConcurrentLinkedQueue<>();
 	private boolean remindedToConnect;
 	/** The RSN this session has registered with the site (null = not yet). */
-	private String registeredRsn;
+	private volatile String registeredRsn;
 	/** Tiles the player's team has already completed (from the site), for event doneSlug. */
 	private volatile Set<Integer> doneTiles = Collections.emptySet();
 	private volatile String doneSlug;
@@ -188,6 +196,10 @@ public class SyndicateBingoPlugin extends Plugin
 	private final Map<String, Integer> recentCollog = new HashMap<>();
 	private int tick;
 
+	/** Finished drop lines (bingo and clan points in one), posted on the next tick. */
+	private final Queue<String> dropChat = new ConcurrentLinkedQueue<>();
+	/** Lines for new collection log slots, held a moment so they can join the loot's line (name -> line). */
+	private final Map<String, DropLine> heldLines = new HashMap<>();
 	/** Drop points: chat lines from the points server, posted on the next tick. */
 	private final Queue<String> pointsChat = new ConcurrentLinkedQueue<>();
 	/** A link code was entered: link the logged-in account on the next tick. */
@@ -199,6 +211,7 @@ public class SyndicateBingoPlugin extends Plugin
 	protected void startUp() throws Exception
 	{
 		points.setChat(pointsChat::add);
+		points.setDropChat(dropChat::add);
 		linkPending = !config.pointsCode().trim().isEmpty();
 		overlayManager.add(overlay);
 		overlayManager.add(popups);
@@ -211,13 +224,6 @@ public class SyndicateBingoPlugin extends Plugin
 			.build();
 		clientToolbar.addNavigation(navButton);
 		sender.setChat(pendingChat::add);
-		sender.setSavedListener(d ->
-		{
-			if (config.chatLines())
-			{
-				pendingChat.add(d.getItem() + " saved on the bingo site.");
-			}
-		});
 		sender.setProgressListener(this::progressReceived);
 		if (config.connect())
 		{
@@ -230,7 +236,7 @@ public class SyndicateBingoPlugin extends Plugin
 	{
 		overlayManager.remove(overlay);
 		overlayManager.remove(popups);
-		popups.clear();
+		forgetPopups();
 		clientToolbar.removeNavigation(navButton);
 		teamProgress = null;
 		localAdded.clear();
@@ -249,6 +255,8 @@ public class SyndicateBingoPlugin extends Plugin
 		recentCollog.clear();
 		points.clear();
 		pointsChat.clear();
+		dropChat.clear();
+		heldLines.clear();
 		pointsReminded.clear();
 		linkPending = false;
 	}
@@ -276,9 +284,17 @@ public class SyndicateBingoPlugin extends Plugin
 			board = null;
 			status = Status.OFF;
 			teamProgress = null;
+			forgetPopups();
 			SwingUtilities.invokeLater(() -> panel.showMessage(
 				"Turn on 'Connect to The Syndicate' in the plugin settings to see your team's board."));
 		}
+	}
+
+	/** Drops waiting popups, and loads the next team update without any. */
+	private void forgetPopups()
+	{
+		popupBaseline = null;
+		popups.clear();
 	}
 
 	/** Re-read team progress on the next tick (sidebar Refresh button). */
@@ -441,6 +457,7 @@ public class SyndicateBingoPlugin extends Plugin
 		if (event.getGameState() == GameState.LOGIN_SCREEN)
 		{
 			registeredRsn = null; // may log in on another account
+			forgetPopups();
 		}
 		if (event.getGameState() == GameState.LOGGED_IN && !config.connect() && !remindedToConnect)
 		{
@@ -452,8 +469,7 @@ public class SyndicateBingoPlugin extends Plugin
 	@Subscribe
 	public void onNpcLootReceived(NpcLootReceived event)
 	{
-		handleLoot(event.getItems());
-		pointsLoot(event.getItems(), event.getNpc().getName());
+		handleLoot(event.getItems(), event.getNpc().getName());
 	}
 
 	@Subscribe
@@ -466,46 +482,56 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			return;
 		}
-		handleLoot(event.getItems());
-		pointsLoot(event.getItems(), event.getName());
+		handleLoot(event.getItems(), event.getName());
 	}
 
-	/** Drop points: report each valuable item to the points server, which awards the points. */
-	private void pointsLoot(Collection<ItemStack> items, String source)
+	private void handleLoot(Collection<ItemStack> items, String source)
+	{
+		for (ItemStack stack : items)
+		{
+			int id = itemManager.canonicalize(stack.getId());
+			String name = itemManager.getItemComposition(id).getName();
+			DropLine line = flag(name, stack.getQuantity(), false, false, id);
+			if (line == null)
+			{
+				line = new DropLine(myName(), DropLine.item(name, stack.getQuantity()), 0, Collections.emptyList());
+			}
+			// The points server answers with the clan points, so its reply posts the line.
+			if (!sendPoints(id, name, stack.getQuantity(), source, line) && line.isBingo())
+			{
+				dropChat.add(line.text(0));
+			}
+		}
+	}
+
+	private String myName()
+	{
+		Player me = client.getLocalPlayer();
+		return me == null || me.getName() == null ? "You" : DropSender.cleanName(me.getName());
+	}
+
+	/** Drop points: report a valuable item to the points server, which awards the points. False if not sent. */
+	private boolean sendPoints(int id, String name, int quantity, String source, DropLine line)
 	{
 		if (!config.points())
 		{
-			return;
+			return false;
 		}
 		Player me = client.getLocalPlayer();
 		long accountHash = client.getAccountHash();
 		PointsSender.Link link = points.link(accountHash);
 		if (me == null || me.getName() == null || link == null)
 		{
-			return;
+			return false;
 		}
-		for (ItemStack stack : items)
+		long value = (long) itemManager.getItemPrice(id) * quantity;
+		if (value <= 0 || value < link.getMinValue())
 		{
-			int id = itemManager.canonicalize(stack.getId());
-			long value = (long) itemManager.getItemPrice(id) * stack.getQuantity();
-			if (value <= 0 || value < link.getMinValue())
-			{
-				continue;
-			}
-			String name = itemManager.getItemComposition(id).getName();
-			points.send(new PointsSender.Drop(accountHash, DropSender.cleanName(me.getName()), id, name,
-				stack.getQuantity(), value, source == null ? "" : source));
+			return false;
 		}
-	}
-
-	private void handleLoot(Collection<ItemStack> items)
-	{
-		for (ItemStack stack : items)
-		{
-			int id = itemManager.canonicalize(stack.getId());
-			String name = itemManager.getItemComposition(id).getName();
-			flag(name, stack.getQuantity(), false, false, id);
-		}
+		points.send(new PointsSender.Drop(accountHash, DropSender.cleanName(me.getName()), id, name,
+			quantity, value, source == null ? "" : source, line));
+		return true;
 	}
 
 	@Subscribe
@@ -531,7 +557,11 @@ public class SyndicateBingoPlugin extends Plugin
 			{
 				petNameWait = -1;
 			}
-			flag(item, 1, pet, true, -1);
+			DropLine line = flag(item, 1, pet, true, -1);
+			if (line != null && line.isBingo())
+			{
+				heldLines.put(BingoBoard.norm(item), line);
+			}
 		}
 	}
 
@@ -552,6 +582,10 @@ public class SyndicateBingoPlugin extends Plugin
 			for (String line = pendingChat.poll(); line != null; line = pendingChat.poll())
 			{
 				announce(line, null);
+			}
+			for (String line = dropChat.poll(); line != null; line = dropChat.poll())
+			{
+				chatLine("The Syndicate: ", line);
 			}
 			for (String line = pointsChat.poll(); line != null; line = pointsChat.poll())
 			{
@@ -658,6 +692,17 @@ public class SyndicateBingoPlugin extends Plugin
 			takeScreenshot(screenshotName, drops);
 		}
 
+		// No loot came with this collection log slot (pets, some chests): post its line alone.
+		heldLines.entrySet().removeIf(e ->
+		{
+			if (tick - recentCollog.getOrDefault(e.getKey(), 0) < HELD_LINE_TICKS)
+			{
+				return false;
+			}
+			dropChat.add(e.getValue().text(0));
+			return true;
+		});
+
 		for (Map<String, Integer> recent : List.of(recentLoot, recentCollog))
 		{
 			for (Iterator<Map.Entry<String, Integer>> it = recent.entrySet().iterator(); it.hasNext(); )
@@ -684,25 +729,44 @@ public class SyndicateBingoPlugin extends Plugin
 		return b;
 	}
 
-	private void progressReceived(DropSender.Progress p)
+	/**
+	 * Tiles teammates finished between two updates. Empty when there is nothing fair to compare
+	 * with: the first update after logging in, another event, or the player's team changed.
+	 */
+	static List<DropSender.TeamTile> newTeamTiles(DropSender.Progress before, DropSender.Progress now, Set<Integer> mine)
 	{
-		DropSender.Progress previous = teamProgress;
-		// Teammates' completions since the last check (not on the first load).
-		if (previous != null && previous.getTiles() != null && p.getTiles() != null
-			&& p.getSlug() != null && p.getSlug().equals(previous.getSlug()))
+		if (before == null || before.getTiles() == null || now.getTiles() == null
+			|| now.getSlug() == null || !now.getSlug().equals(before.getSlug())
+			|| now.getTeam() == null || !now.getTeam().equals(before.getTeam()))
 		{
-			Set<Integer> before = new HashSet<>(previous.getDone());
-			Set<Integer> mine = p.getSlug().equals(doneSlug) ? doneTiles : Collections.emptySet();
-			for (DropSender.TeamTile t : p.getTiles())
+			return Collections.emptyList();
+		}
+		List<DropSender.TeamTile> fresh = new ArrayList<>();
+		for (DropSender.TeamTile t : now.getTiles())
+		{
+			if (t.isDone() && !before.getDone().contains(t.getId()) && !mine.contains(t.getId()) && !t.getDrops().isEmpty())
 			{
-				if (t.isDone() && !before.contains(t.getId()) && !mine.contains(t.getId()) && !t.getDrops().isEmpty())
-				{
-					String who = t.getDrops().get(t.getDrops().size() - 1).getRsn();
-					popup(BingoPopupOverlay.Kind.TEAMMATE, who + " completed a tile", t.getName(), t.getId(),
-						t.getIcon() > 0 ? itemManager.getImage(t.getIcon()) : null, 0, 0, t.getPoints());
-				}
+				fresh.add(t);
 			}
 		}
+		return fresh;
+	}
+
+	private void progressReceived(DropSender.Progress p)
+	{
+		// A reply that lands after logging out updates the board but never pops up.
+		boolean online = registeredRsn != null;
+		Set<Integer> mine = p.getSlug() != null && p.getSlug().equals(doneSlug) ? doneTiles : Collections.emptySet();
+		if (online)
+		{
+			for (DropSender.TeamTile t : newTeamTiles(popupBaseline, p, mine))
+			{
+				String who = t.getDrops().get(t.getDrops().size() - 1).getRsn();
+				popup(BingoPopupOverlay.Kind.TEAMMATE, who + " completed a tile", t.getName(), t.getId(),
+					t.getIcon() > 0 ? itemManager.getImage(t.getIcon()) : null, 0, 0, t.getPoints());
+			}
+		}
+		popupBaseline = online ? p : null;
 		teamProgress = p;
 		synchronized (localAdded)
 		{
@@ -761,9 +825,13 @@ public class SyndicateBingoPlugin extends Plugin
 		doneTiles = next;
 	}
 
-	private void flag(String itemName, int quantity, boolean isPet, boolean fromCollectionLog, int itemId)
+	/**
+	 * Handles one drop for the bingo: popups, screenshot and sending it to the site. Returns its
+	 * chat line, or null if it does not count for an open tile. With chat lines turned off the
+	 * line has no bingo part.
+	 */
+	private DropLine flag(String itemName, int quantity, boolean isPet, boolean fromCollectionLog, int itemId)
 	{
-		List<String> labels = new ArrayList<>();
 		BingoBoard b = activeBoard();
 		List<BingoBoard.Tile> open = new ArrayList<>();
 		if (b != null)
@@ -776,13 +844,12 @@ public class SyndicateBingoPlugin extends Plugin
 					continue;
 				}
 				open.add(t);
-				labels.add("tile " + t.getId() + " " + t.getName() + (t.getNeeded() > 1 ? " (counts towards " + t.getNeeded() + ")" : ""));
 			}
 		}
-		boolean onBoard = !open.isEmpty();
-		if (labels.isEmpty())
+		if (open.isEmpty())
 		{
-			return;
+			// The collection log line may already have claimed this drop's tile.
+			return fromCollectionLog ? null : heldLines.remove(BingoBoard.norm(itemName));
 		}
 		// A new collection log slot comes with the loot itself: one drop seen two
 		// ways. Pair them up (whichever comes first wins), but never merge two
@@ -792,26 +859,15 @@ public class SyndicateBingoPlugin extends Plugin
 		Map<String, Integer> other = fromCollectionLog ? recentLoot : recentCollog;
 		if (other.remove(key) != null)
 		{
-			return;
+			return heldLines.remove(key);
 		}
 		same.put(key, tick);
 
-		String item = (quantity > 1 ? quantity + " x " : "") + itemName;
-		if (config.chatLines())
-		{
-			announce(item + " counts for " + String.join(" and ", labels) + "."
-				+ (config.screenshots() ? " Screenshot taken." : ""), itemName);
-		}
-		else
-		{
-			scheduleScreenshot(itemName);
-		}
+		scheduleScreenshot(itemName);
+		int bingoPoints = 0;
+		List<String> progress = new ArrayList<>();
 
 		java.awt.image.BufferedImage icon = itemId > 0 ? itemManager.getImage(itemId, quantity, quantity > 1) : null;
-		if (open.isEmpty())
-		{
-			popup(BingoPopupOverlay.Kind.TEST, "Test item matched", item + " counts for the TEST tile", 0, icon, 0, 0, 0);
-		}
 		for (BingoBoard.Tile t : open)
 		{
 			// Collection log lines have no item id; fall back to the tile's own icon.
@@ -820,6 +876,7 @@ public class SyndicateBingoPlugin extends Plugin
 			if (t.getNeeded() <= 1)
 			{
 				popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", t.getName(), t.getId(), tileIcon, 0, 0, t.getPoints());
+				bingoPoints += t.getPoints();
 				continue;
 			}
 			int count;
@@ -831,17 +888,18 @@ public class SyndicateBingoPlugin extends Plugin
 			if (count >= t.getNeeded())
 			{
 				popup(BingoPopupOverlay.Kind.COMPLETE, "Tile complete!", t.getName(), t.getId(), tileIcon, 0, 0, t.getPoints());
+				bingoPoints += t.getPoints();
 				markDone(b, t);
 			}
 			else
 			{
 				popup(BingoPopupOverlay.Kind.PROGRESS, "Tile progress", t.getName(), t.getId(), tileIcon, count, t.getNeeded(), t.getPoints());
+				progress.add(count + "/" + t.getNeeded() + " towards " + t.getName());
 			}
 		}
 
-		// Real board drops go to the site (the test item never does).
 		Player me = client.getLocalPlayer();
-		if (onBoard && config.connect() && me != null && me.getName() != null)
+		if (config.connect() && me != null && me.getName() != null)
 		{
 			DropSender.Drop drop = new DropSender.Drop(DropSender.cleanName(me.getName()), itemName, quantity,
 				isPet ? "pet" : "drop");
@@ -862,6 +920,9 @@ public class SyndicateBingoPlugin extends Plugin
 				sender.send(drop);
 			}
 		}
+		return config.dropMessages()
+			? new DropLine(myName(), DropLine.item(itemName, quantity), bingoPoints, progress)
+			: new DropLine(myName(), DropLine.item(itemName, quantity), 0, Collections.emptyList());
 	}
 
 	/** Schedules a screenshot for this drop unless one is already pending. */

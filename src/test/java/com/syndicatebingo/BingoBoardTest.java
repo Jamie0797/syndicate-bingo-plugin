@@ -78,4 +78,28 @@ public class BingoBoardTest
 		assertTrue(SyndicateBingoPlugin.isPetMessage("You feel something weird sneaking into your backpack."));
 		assertFalse(SyndicateBingoPlugin.isPetMessage("You have a funny feeling like you would have been followed..."));
 	}
+
+	private static DropSender.Progress progress(String team, boolean done)
+	{
+		return new Gson().fromJson("{\"slug\":\"e\",\"team\":\"" + team + "\",\"done\":[" + (done ? "1" : "") + "],\"tiles\":[{\"id\":1,"
+			+ "\"name\":\"Bones\",\"done\":" + done + ",\"drops\":[" + (done ? "{\"rsn\":\"Mate\"}" : "") + "]}]}", DropSender.Progress.class);
+	}
+
+	@Test
+	public void teammatePopupsOnlyForNewTiles()
+	{
+		java.util.Set<Integer> none = java.util.Collections.emptySet();
+		DropSender.Progress open = progress("Blue", false);
+		DropSender.Progress done = progress("Blue", true);
+		// A teammate finishes a tile while the player is online.
+		assertEquals(1, SyndicateBingoPlugin.newTeamTiles(open, done, none).size());
+		// First update after logging in, nothing new, own drop, and moving to another team.
+		assertEquals(0, SyndicateBingoPlugin.newTeamTiles(null, done, none).size());
+		assertEquals(0, SyndicateBingoPlugin.newTeamTiles(done, done, none).size());
+		assertEquals(0, SyndicateBingoPlugin.newTeamTiles(open, done, java.util.Collections.singleton(1)).size());
+		assertEquals(0, SyndicateBingoPlugin.newTeamTiles(progress("Red", false), done, none).size());
+		// Put on a team after connecting.
+		DropSender.Progress noTeam = new Gson().fromJson("{\"slug\":\"e\",\"team\":null,\"done\":[]}", DropSender.Progress.class);
+		assertEquals(0, SyndicateBingoPlugin.newTeamTiles(noTeam, done, none).size());
+	}
 }

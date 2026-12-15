@@ -11,3 +11,6 @@ nbproject/
 .vscode/
 bin/
 tools/.points-test/
+docs/TESTER_POST.md
+CHANGELOG-TODO.md
+build-run.log

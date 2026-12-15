@@ -33,8 +33,8 @@ import net.runelite.client.ui.overlay.OverlayPosition;
  */
 class BingoPopupOverlay extends Overlay
 {
-	static final int WIDTH = 360;
-	static final int HEIGHT = 84;
+	static final int WIDTH = 355;
+	static final int HEIGHT = 79;
 	private static final int ARC = 14;
 	private static final long SHOW_MS = 5000;
 	private static final long IN_MS = 320;

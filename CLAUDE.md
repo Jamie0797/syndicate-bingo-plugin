@@ -6,7 +6,7 @@ Public RuneLite plugin for the clan bingo. Site and API: `..\syndicate-bingo` (i
 
 ## Never
 - Interact with RuneScape through screen or input tools. Only the user tests in-game.
-- Add anything from the AGENTS.md forbidden list. The "Connect to Syndicate Bingo" switch must stay off by
+- Add anything from the AGENTS.md forbidden list. The "Connect to The Syndicate" switch must stay off by
   default with RuneLite's exact warning text, and every network call must stay behind it.
 - Print the install key (hidden config `installKey`) or anything from `credentials.properties`.
 
@@ -29,8 +29,11 @@ export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-11.0.33.10-hotspot"
 - `DropSender` - all HTTP:
   - `/api/plugin/register` and `/api/plugin/drop` (with a JPEG screenshot)
   - `/api/plugin/progress` (own team board) and `/api/plugin/changed` (CDN-cached stamp, every 15 s)
+- `DropLine` - the one chat line per drop (bingo + clan points). When a drop is sent for points, `PointsSender`
+  posts the line once the server answers; otherwise the plugin posts it straight away.
 - `BingoPanel` - sidebar team board.
-- `BingoPopupOverlay` - tier-coloured popups.
+- `BingoPopupOverlay` - tier-coloured popups. Teammate popups compare with `popupBaseline`, which is cleared on
+  logout, so anything done while the player was offline loads quietly.
 - `BingoOverlay` - codeword, name and UTC time overlay.
 - The board always comes from `/api/board` (the site's current event). The Advanced section (codeword override,
   only-during-event, test item, practice board) was removed 2026-12-14: drops count only while the event runs.

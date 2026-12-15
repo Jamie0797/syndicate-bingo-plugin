@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Queue;
@@ -71,6 +72,9 @@ class PointsSender
 		final long value;
 		final String source;
 		final String at = Instant.now().toString();
+		/** This drop's chat line, posted once with the points when the server answers. */
+		final DropLine line;
+		boolean lineShown;
 		int attempts;
 		long nextAttemptMs;
 	}
@@ -85,7 +89,6 @@ class PointsSender
 		Long minValue;
 		String item;
 		Integer points;
-		Integer total;
 		Boolean held;
 		String note;
 	}
@@ -95,6 +98,8 @@ class PointsSender
 	private final ConfigManager configManager;
 	private final Queue<Drop> retries = new ConcurrentLinkedQueue<>();
 	private Consumer<String> chat = s -> { };
+	/** Where finished drop lines go. */
+	private Consumer<String> dropChat = s -> { };
 
 	@Inject
 	PointsSender(OkHttpClient okHttpClient, Gson gson, ConfigManager configManager)
@@ -107,6 +112,26 @@ class PointsSender
 	void setChat(Consumer<String> chat)
 	{
 		this.chat = chat;
+	}
+
+	void setDropChat(Consumer<String> dropChat)
+	{
+		this.dropChat = dropChat;
+	}
+
+	/**
+	 * Posts the drop's line with the clan points it earned. Without points there is only a line
+	 * if it counted for the bingo, and the bingo part is never repeated after a retry.
+	 */
+	private void say(Drop drop, int clanPoints)
+	{
+		DropLine l = drop.lineShown
+			? new DropLine(drop.line.getRsn(), drop.line.getItem(), 0, Collections.emptyList()) : drop.line;
+		if (clanPoints > 0 || l.isBingo())
+		{
+			dropChat.accept(l.text(clanPoints));
+		}
+		drop.lineShown = true;
 	}
 
 	void clear()
@@ -192,6 +217,7 @@ class PointsSender
 		Link l = link(drop.accountHash);
 		if (l == null)
 		{
+			say(drop, 0);
 			return;
 		}
 		drop.attempts++;
@@ -215,6 +241,7 @@ class PointsSender
 		catch (GeneralSecurityException e)
 		{
 			log.debug("Could not sign drop", e);
+			say(drop, 0);
 			return;
 		}
 		Request request = new Request.Builder()
@@ -244,12 +271,12 @@ class PointsSender
 						String item = reply.item == null ? drop.item : reply.item;
 						if (Boolean.TRUE.equals(reply.held))
 						{
+							say(drop, 0);
 							chat.accept(item + " is waiting for a mod to check it" + (reply.note == null ? "." : ": " + reply.note));
 						}
-						else if (reply.points != null && reply.points > 0)
+						else
 						{
-							chat.accept(item + ": +" + reply.points + " point" + (reply.points == 1 ? "" : "s")
-								+ (reply.total == null ? "" : " (" + reply.total + " total)"));
+							say(drop, reply.points == null ? 0 : reply.points);
 						}
 						return;
 					}
@@ -258,6 +285,7 @@ class PointsSender
 						retryLater(drop);
 						return;
 					}
+					say(drop, 0);
 					if (r.code() == 401)
 					{
 						// The server no longer knows this key (unlinked by a mod, or reset).
@@ -273,6 +301,7 @@ class PointsSender
 
 	private void retryLater(Drop drop)
 	{
+		say(drop, 0); // don't hold the bingo part back while the server is away
 		if (drop.attempts >= MAX_ATTEMPTS)
 		{
 			chat.accept(drop.item + " could not be sent to the points server. Tell a mod if it should count.");

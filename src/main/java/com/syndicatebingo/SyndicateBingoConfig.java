@@ -55,15 +55,16 @@ public interface SyndicateBingoConfig extends Config
 		return true;
 	}
 
+	// Replaces "chatLines", whose old default (off) RuneLite had saved on every existing install.
 	@ConfigItem(
-		keyName = "chatLines",
+		keyName = "dropMessages",
 		name = "Chat messages for drops",
-		description = "Also post a chat line for each tile drop and when it is saved on the bingo site",
+		description = "Post a line in your chat box (only you see it) for each drop that counts for a tile, with its bingo points",
 		position = 5
 	)
-	default boolean chatLines()
+	default boolean dropMessages()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigSection(

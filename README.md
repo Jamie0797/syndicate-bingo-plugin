@@ -29,7 +29,7 @@ That's it. The codeword appears on screen by itself when the event starts.
 | Show codeword overlay | On | Codeword, your name and UTC time on screen during the event. |
 | Screenshot tile drops | On | Saves a screenshot to your RuneLite screenshots folder and attaches it to the drop. |
 | Popups | On | Tile complete and progress popups. |
-| Chat messages for drops | Off | Also post tile drops in the chat box. |
+| Chat messages for drops | On | A line in your own chat box for each tile drop, with the bingo points it is worth. |
 | Track drop points | Off | Sends your own valuable drops to the clan site for drop points. Shows RuneLite's third-party server warning. |
 | Link code | | Paste the one-time code from `/points connect` while logged in. Clears itself once linked. |
 
