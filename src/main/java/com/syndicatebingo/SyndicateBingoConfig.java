@@ -77,7 +77,7 @@ public interface SyndicateBingoConfig extends Config
 	@ConfigItem(
 		keyName = "points",
 		name = "Track drop points",
-		description = "Send your own valuable drops to the clan points server, which awards your points."
+		description = "Send your own valuable drops and pets to the clan points server, which awards your points."
 			+ " Each account is linked once with a code from the clan Discord",
 		warning = "This feature submits your IP address to a 3rd-party server not controlled or verified by RuneLite developers",
 		position = 7,

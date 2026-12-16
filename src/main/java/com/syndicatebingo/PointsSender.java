@@ -7,8 +7,10 @@ import java.security.GeneralSecurityException;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
@@ -59,6 +61,24 @@ class PointsSender
 		long minValue;
 	}
 
+	/** An item priced by its market value. */
+	static final String ITEM = "item";
+	/** An untradeable (dusts, mutagens...) the clan gives set points for. */
+	static final String FIXED = "fixed";
+	/** A pet; the item is its name, or empty if the game did not say which one. */
+	static final String PET = "pet";
+
+	private static final Set<String> FIXED_ITEMS = Set.of("metamorphic dust", "twisted ancestral colour kit",
+		"sanguine dust", "sanguine ornament kit", "holy ornament kit", "tanzanite mutagen", "magma mutagen",
+		"parasitic egg", "araxyte fang");
+
+	/** Items sent whatever their market value, because the clan gives them set points. */
+	static boolean isFixedItem(String name)
+	{
+		String n = name.toLowerCase(Locale.ENGLISH);
+		return FIXED_ITEMS.contains(n) || n.endsWith(" champion scroll");
+	}
+
 	@Data
 	static class Drop
 	{
@@ -71,12 +91,19 @@ class PointsSender
 		/** GE value the client sees; the server uses its own price and only falls back to this. */
 		final long value;
 		final String source;
+		final String kind;
 		final String at = Instant.now().toString();
 		/** This drop's chat line, posted once with the points when the server answers. */
 		final DropLine line;
 		boolean lineShown;
 		int attempts;
 		long nextAttemptMs;
+
+		/** What to call it in chat. */
+		String label()
+		{
+			return item.isEmpty() ? "Your pet" : item;
+		}
 	}
 
 	@Data
@@ -230,6 +257,7 @@ class PointsSender
 		body.put("qty", drop.qty);
 		body.put("value", drop.value);
 		body.put("source", drop.source);
+		body.put("kind", drop.kind);
 		body.put("at", drop.at);
 		String json = gson.toJson(body);
 		String ts = String.valueOf(System.currentTimeMillis());
@@ -268,11 +296,10 @@ class PointsSender
 					Reply reply = read(r);
 					if (r.isSuccessful())
 					{
-						String item = reply.item == null ? drop.item : reply.item;
 						if (Boolean.TRUE.equals(reply.held))
 						{
 							say(drop, 0);
-							chat.accept(item + " is waiting for a mod to check it" + (reply.note == null ? "." : ": " + reply.note));
+							chat.accept(drop.label() + " is waiting for a mod to check it" + (reply.note == null ? "." : ": " + reply.note));
 						}
 						else
 						{
@@ -293,7 +320,7 @@ class PointsSender
 						chat.accept("This account is no longer linked for drop points. Get a new link code to link it again.");
 						return;
 					}
-					chat.accept(drop.item + " was not counted: " + (reply.error == null ? "error " + r.code() : reply.error));
+					chat.accept(drop.label() + " was not counted: " + (reply.error == null ? "error " + r.code() : reply.error));
 				}
 			}
 		});
@@ -304,12 +331,12 @@ class PointsSender
 		say(drop, 0); // don't hold the bingo part back while the server is away
 		if (drop.attempts >= MAX_ATTEMPTS)
 		{
-			chat.accept(drop.item + " could not be sent to the points server. Tell a mod if it should count.");
+			chat.accept(drop.label() + " could not be sent to the points server. Tell a mod if it should count.");
 			return;
 		}
 		if (drop.attempts == 1)
 		{
-			chat.accept("Could not reach the points server. " + drop.item + " will be sent when it is back.");
+			chat.accept("Could not reach the points server. " + drop.label() + " will be sent when it is back.");
 		}
 		drop.nextAttemptMs = System.currentTimeMillis() + RETRY_MS;
 		retries.add(drop);

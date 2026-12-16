@@ -513,25 +513,35 @@ public class SyndicateBingoPlugin extends Plugin
 	/** Drop points: report a valuable item to the points server, which awards the points. False if not sent. */
 	private boolean sendPoints(int id, String name, int quantity, String source, DropLine line)
 	{
-		if (!config.points())
-		{
-			return false;
-		}
-		Player me = client.getLocalPlayer();
-		long accountHash = client.getAccountHash();
-		PointsSender.Link link = points.link(accountHash);
-		if (me == null || me.getName() == null || link == null)
-		{
-			return false;
-		}
 		long value = (long) itemManager.getItemPrice(id) * quantity;
-		if (value <= 0 || value < link.getMinValue())
+		boolean fixed = PointsSender.isFixedItem(name);
+		PointsSender.Link link = pointsLink();
+		if (link == null || (!fixed && (value <= 0 || value < link.getMinValue())))
 		{
 			return false;
 		}
-		points.send(new PointsSender.Drop(accountHash, DropSender.cleanName(me.getName()), id, name,
-			quantity, value, source == null ? "" : source, line));
+		points.send(new PointsSender.Drop(client.getAccountHash(), myName(), id, name, quantity, value,
+			source == null ? "" : source, fixed ? PointsSender.FIXED : PointsSender.ITEM, line));
 		return true;
+	}
+
+	/** Drop points: report a pet. An empty name means the game did not say which one. False if not sent. */
+	private boolean sendPet(String name, DropLine line)
+	{
+		if (pointsLink() == null)
+		{
+			return false;
+		}
+		points.send(new PointsSender.Drop(client.getAccountHash(), myName(), -1, name, 1, 0, "", PointsSender.PET,
+			line != null ? line : new DropLine(myName(), name, 0, Collections.emptyList())));
+		return true;
+	}
+
+	/** The logged-in account's points link, or null if drop points are off or it is not linked. */
+	private PointsSender.Link pointsLink()
+	{
+		Player me = client.getLocalPlayer();
+		return !config.points() || me == null || me.getName() == null ? null : points.link(client.getAccountHash());
 	}
 
 	@Subscribe
@@ -558,6 +568,10 @@ public class SyndicateBingoPlugin extends Plugin
 				petNameWait = -1;
 			}
 			DropLine line = flag(item, 1, pet, true, -1);
+			if (pet && sendPet(item, line))
+			{
+				return; // its line is posted with the clan points
+			}
 			if (line != null && line.isBingo())
 			{
 				heldLines.put(BingoBoard.norm(item), line);
@@ -671,6 +685,7 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			// No collection log line arrived (duplicate pet, or the game setting is off).
 			petNameWait = -1;
+			sendPet("", null);
 			BingoBoard b = activeBoard();
 			if (b != null)
 			{
