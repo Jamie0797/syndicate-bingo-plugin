@@ -51,6 +51,8 @@ Only while **Track drop points** is on, the plugin talks to `osrsthesyndicate.ne
   gives set points for (such as dusts and mutagens): the item, quantity, its value, what dropped it and the time,
   signed with that key so nobody else can send drops for you.
 
+To name a new pet it also looks for the game's own clan broadcast about you. Broadcasts about anyone else are ignored.
+
 It sends nothing else: no account details, no bank or inventory, nothing about other players. Drops are only
 accepted from players on a bingo team. As with any website, the server can see your IP address. That is what
 RuneLite's warning on the Connect setting is about.

@@ -61,7 +61,8 @@ export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-11.0.33.10-hotspot"
   Stored per account in config key `pointsLink_<accountHash>` (never shown, never sent again).
 - Drops: `POST /api/points/drop`, headers x-link, x-ts, x-sig = hex HMAC-SHA256(key, ts + "." + body).
   The server prices items itself and decides points; the plugin only skips items under `minValue`. `kind`: `item`,
-  `fixed` (untradeables with set points, listed in `PointsSender.FIXED_ITEMS`) or `pet` (empty item = name unknown).
+  `fixed` (untradeables with set points, listed in `PointsSender.FIXED_ITEMS`) or `pet` (empty item = name unknown). Pets are named by the game's own
+  clan broadcast about this player (CLAN_MESSAGE, never typed chat, never other players), else the collection log line.
   The set points live in the bot, which sends them to the server.
 - Server: https://osrsthesyndicate.netlify.app (Projectssyndicate-site, its own runbook). The bot collects from it outbound only.
   Override for the local test server with `-PpointsApi=...` on `./gradlew run`.

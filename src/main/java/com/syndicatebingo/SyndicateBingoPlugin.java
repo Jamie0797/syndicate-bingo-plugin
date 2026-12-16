@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.inject.Inject;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -74,8 +76,14 @@ public class SyndicateBingoPlugin extends Plugin
 	private static final String COLLECTION_LOG_PREFIX = "New item added to your collection log:";
 	/** Ticks to wait before the screenshot, so the drop and the chat line are both on screen. */
 	private static final int SCREENSHOT_DELAY_TICKS = 2;
-	/** A pet message is followed by its collection log line within a few ticks, which names the pet. */
+	/** A pet message does not name the pet; the clan broadcast and the collection log line around it do. */
 	private static final int PET_NAME_WAIT_TICKS = 8;
+	/** With a collection log line in hand, how long to still wait for the broadcast, which is the surer of the two. */
+	private static final int PET_BROADCAST_WAIT_TICKS = 3;
+	/** Messages about a pet this close together are all the same pet. */
+	private static final int SAME_PET_TICKS = 20;
+	private static final Pattern PET_BROADCAST = Pattern.compile("^(.+?) (?:has a funny feeling like (?:he's|she's|they're) being followed"
+		+ "|feels something weird sneaking into (?:his|her|their) backpack): (.+?)(?: at .*)?\\.?$");
 	/** The same item seen as loot and as a new collection log slot is one drop. */
 	private static final int SAME_DROP_TICKS = 10;
 	/** How long a collection log line waits for its loot, so both make one chat line. */
@@ -189,6 +197,11 @@ public class SyndicateBingoPlugin extends Plugin
 
 	/** Ticks left to learn the name of a pet we just received; -1 = none pending. */
 	private int petNameWait = -1;
+	/** Collection log lines seen while waiting: the pet, or something else from the same kill. */
+	private final List<String> petCandidates = new ArrayList<>();
+	/** The last pet handled, so its other messages are not taken for another one. */
+	private String lastPet = "";
+	private int lastPetTick = -SAME_PET_TICKS - 1;
 
 	/** Recently flagged loot (normalised name -> tick), to pair it with its collection log line. */
 	private final Map<String, Integer> recentLoot = new HashMap<>();
@@ -251,6 +264,7 @@ public class SyndicateBingoPlugin extends Plugin
 		sender.clear();
 		screenshotIn = -1;
 		petNameWait = -1;
+		petCandidates.clear();
 		recentLoot.clear();
 		recentCollog.clear();
 		points.clear();
@@ -547,6 +561,16 @@ public class SyndicateBingoPlugin extends Plugin
 	@Subscribe
 	public void onChatMessage(ChatMessage event)
 	{
+		if (event.getType() == ChatMessageType.CLAN_MESSAGE)
+		{
+			// The game's own broadcasts (never what members type), and only the one about this player.
+			String pet = petFromBroadcast(Text.removeTags(event.getMessage()), myName());
+			if (pet != null && !petJustHandled())
+			{
+				petNamed(pet);
+			}
+			return;
+		}
 		if (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM)
 		{
 			return;
@@ -555,28 +579,92 @@ public class SyndicateBingoPlugin extends Plugin
 
 		if (isPetMessage(msg))
 		{
-			petNameWait = PET_NAME_WAIT_TICKS;
+			if (!petJustHandled())
+			{
+				petNameWait = PET_NAME_WAIT_TICKS;
+			}
 			return;
 		}
 
 		if (msg.startsWith(COLLECTION_LOG_PREFIX))
 		{
 			String item = msg.substring(COLLECTION_LOG_PREFIX.length()).trim();
-			boolean pet = petNameWait >= 0;
-			if (pet)
+			if (petNameWait >= 0)
 			{
-				petNameWait = -1;
+				petCandidates.add(item);
+				petNameWait = Math.min(petNameWait, PET_BROADCAST_WAIT_TICKS);
 			}
-			DropLine line = flag(item, 1, pet, true, -1);
-			if (pet && sendPet(item, line))
+			else if (!petJustHandled() || !samePet(item, lastPet))
 			{
-				return; // its line is posted with the clan points
-			}
-			if (line != null && line.isBingo())
-			{
-				heldLines.put(BingoBoard.norm(item), line);
+				collectionLogItem(item, false);
 			}
 		}
+	}
+
+	private void collectionLogItem(String item, boolean pet)
+	{
+		// Its collection log line may have come before anything said it was a pet: already handled for the bingo.
+		DropLine line = pet && recentCollog.containsKey(BingoBoard.norm(item)) ? null : flag(item, 1, pet, true, -1);
+		if (pet && sendPet(item, line))
+		{
+			return; // its line is posted with the clan points
+		}
+		if (line != null && line.isBingo())
+		{
+			heldLines.put(BingoBoard.norm(item), line);
+		}
+	}
+
+	/** The player's new pet is known. Collection log lines that were not the pet are handled as normal items. */
+	private void petNamed(String name)
+	{
+		String pet = name;
+		List<String> seen = new ArrayList<>(petCandidates);
+		petDone();
+		for (String item : seen)
+		{
+			if (samePet(item, name))
+			{
+				pet = item; // the collection log spelling is the one boards use
+			}
+			else
+			{
+				collectionLogItem(item, false);
+			}
+		}
+		lastPet = pet;
+		collectionLogItem(pet, true);
+	}
+
+	private void petDone()
+	{
+		petNameWait = -1;
+		petCandidates.clear();
+		lastPet = "";
+		lastPetTick = tick;
+	}
+
+	private boolean petJustHandled()
+	{
+		return tick - lastPetTick <= SAME_PET_TICKS;
+	}
+
+	/** The pet's name if this clan broadcast says that this player got one, otherwise null. */
+	static String petFromBroadcast(String msg, String rsn)
+	{
+		Matcher m = PET_BROADCAST.matcher(msg.replace('\u00a0', ' ').trim());
+		return m.matches() && m.group(1).trim().equalsIgnoreCase(rsn) ? m.group(2).trim() : null;
+	}
+
+	/** "Pet smoke devil" and "Smoke devil" are the same pet. */
+	static boolean samePet(String a, String b)
+	{
+		return petKey(a).equals(petKey(b));
+	}
+
+	private static String petKey(String name)
+	{
+		return name.toLowerCase(Locale.ENGLISH).replaceAll("['\u2019.]", "").trim().replaceFirst("^pet ", "");
 	}
 
 	static boolean isPetMessage(String msg)
@@ -683,10 +771,18 @@ public class SyndicateBingoPlugin extends Plugin
 		}
 		else if (petNameWait == 0)
 		{
-			// No collection log line arrived (duplicate pet, or the game setting is off).
-			petNameWait = -1;
-			sendPet("", null);
 			BingoBoard b = activeBoard();
+			if (!petCandidates.isEmpty())
+			{
+				petNamed(petCandidates.get(0)); // no clan broadcast: the collection log line names it
+				b = null;
+			}
+			else
+			{
+				// Nothing named it (not in the clan chat, and no collection log line).
+				petDone();
+				sendPet("", null);
+			}
 			if (b != null)
 			{
 				b.getTiles().stream().filter(BingoBoard.Tile::isAnyPet).findFirst().ifPresent(t ->
