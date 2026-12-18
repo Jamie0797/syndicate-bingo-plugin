@@ -26,6 +26,10 @@ export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-11.0.33.10-hotspot"
 ## How it fits together
 - `SyndicateBingoPlugin` - events (NpcLootReceived, LootReceived, ChatMessage for pets and the collection log),
   flags tile drops, screenshots, popups, team progress polling.
+  Raid chests, clue caskets, the Unsired and other non-NPC loot come ONLY through RuneLite's Loot Tracker plugin
+  (LootReceived). If a player has Loot Tracker off, the game's clan loot broadcast about them ("X received a drop /
+  special loot from a raid / a clue item: Y", what TrackScape reads) is used instead, after a 3-tick wait to skip
+  loot RuneLite did report (lootFromBroadcast, since 2026-12-18; trigger was a TFA purple with no screenshot).
 - `DropSender` - all HTTP:
   - `/api/plugin/register` and `/api/plugin/drop` (with a JPEG screenshot)
   - `/api/plugin/progress` (own team board) and `/api/plugin/changed` (CDN-cached stamp, every 15 s)

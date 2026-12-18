@@ -84,6 +84,14 @@ public class SyndicateBingoPlugin extends Plugin
 	private static final int SAME_PET_TICKS = 20;
 	private static final Pattern PET_BROADCAST = Pattern.compile("^(.+?) (?:has a funny feeling like (?:he's|she's|they're) being followed"
 		+ "|feels something weird sneaking into (?:his|her|their) backpack): (.+?)(?: at .*)?\\.?$");
+	/**
+	 * The game's clan broadcast for a valuable drop, the one TrackScape reads: "Name received a drop: Item (1,234 coins).",
+	 * "received special loot from a raid: ..." or "received a clue item: ...", with "3 x " in front for a stack.
+	 */
+	private static final Pattern LOOT_BROADCAST = Pattern.compile("^(.+?) received (?:a drop|special loot from a raid|a clue item): "
+		+ "(?:([\\d,]+) x )?(.+?)(?: \\([\\d,]+ coins?\\))?\\.?$");
+	/** Ticks a loot broadcast waits, so the loot itself (if RuneLite saw it) is counted instead. */
+	private static final int BROADCAST_WAIT_TICKS = 3;
 	/** The same item seen as loot and as a new collection log slot is one drop. */
 	private static final int SAME_DROP_TICKS = 10;
 	/** How long a collection log line waits for its loot, so both make one chat line. */
@@ -152,6 +160,9 @@ public class SyndicateBingoPlugin extends Plugin
 	@Inject
 	private ClientToolbar clientToolbar;
 
+	@Inject
+	private ConfigManager configManager;
+
 	private BingoPanel panel;
 	private NavigationButton navButton;
 	/** Latest team progress from the site (own team only). */
@@ -207,6 +218,10 @@ public class SyndicateBingoPlugin extends Plugin
 	private final Map<String, Integer> recentLoot = new HashMap<>();
 	/** Recently flagged collection log lines (normalised name -> tick). */
 	private final Map<String, Integer> recentCollog = new HashMap<>();
+	/** Every item RuneLite reported as loot lately, wanted or not (normalised name -> tick). */
+	private final Map<String, Integer> recentAnyLoot = new HashMap<>();
+	/** Loot broadcasts about this player, waiting a few ticks in case RuneLite reports the loot itself. */
+	private final List<BroadcastLoot> pendingBroadcasts = new ArrayList<>();
 	private int tick;
 
 	/** Finished drop lines (bingo and clan points in one), posted on the next tick. */
@@ -505,17 +520,84 @@ public class SyndicateBingoPlugin extends Plugin
 		{
 			int id = itemManager.canonicalize(stack.getId());
 			String name = itemManager.getItemComposition(id).getName();
-			DropLine line = flag(name, stack.getQuantity(), false, false, id);
-			if (line == null)
+			recentAnyLoot.put(BingoBoard.norm(name), tick);
+			handleItem(id, name, stack.getQuantity(), source);
+		}
+	}
+
+	/** One item of loot: the bingo (flag) and drop points. id is -1 when only the name is known. */
+	private void handleItem(int id, String name, int quantity, String source)
+	{
+		DropLine line = flag(name, quantity, false, false, id);
+		if (line == null)
+		{
+			line = new DropLine(myName(), DropLine.item(name, quantity), 0, Collections.emptyList());
+		}
+		// The points server answers with the clan points, so its reply posts the line.
+		if (!sendPoints(id, name, quantity, source, line) && line.isBingo())
+		{
+			dropChat.add(line.text(0));
+		}
+	}
+
+	/**
+	 * Raid chests, clue caskets, the Unsired and other non-NPC loot reach plugins only through RuneLite's
+	 * Loot Tracker plugin. When a player has turned it off, the game's clan broadcast about their drop is
+	 * used instead, as TrackScape does. (With it on, the loot itself is used and broadcasts are ignored.)
+	 */
+	private boolean lootTrackerOff()
+	{
+		return "false".equals(configManager.getConfiguration("runelite", "loottrackerplugin"));
+	}
+
+	/** A loot broadcast about this player whose loot RuneLite did not report: count it from the broadcast. */
+	private void broadcastLoot(BroadcastLoot loot)
+	{
+		if (recentAnyLoot.containsKey(BingoBoard.norm(loot.item)))
+		{
+			return; // RuneLite reported the loot itself
+		}
+		int id = itemManager.search(loot.item).stream()
+			.filter(p -> p.getName().equalsIgnoreCase(loot.item))
+			.mapToInt(p -> itemManager.canonicalize(p.getId()))
+			.findFirst().orElse(-1);
+		handleItem(id, loot.item, loot.quantity, "");
+	}
+
+	static final class BroadcastLoot
+	{
+		final String item;
+		final int quantity;
+		int wait = BROADCAST_WAIT_TICKS;
+
+		BroadcastLoot(String item, int quantity)
+		{
+			this.item = item;
+			this.quantity = quantity;
+		}
+	}
+
+	/** The item if this clan broadcast says that this player received a valuable drop, otherwise null. */
+	static BroadcastLoot lootFromBroadcast(String msg, String rsn)
+	{
+		Matcher m = LOOT_BROADCAST.matcher(msg.replace('\u00a0', ' ').trim());
+		if (!m.matches() || !m.group(1).trim().equalsIgnoreCase(rsn))
+		{
+			return null;
+		}
+		int quantity = 1;
+		if (m.group(2) != null)
+		{
+			try
 			{
-				line = new DropLine(myName(), DropLine.item(name, stack.getQuantity()), 0, Collections.emptyList());
+				quantity = Math.max(1, Integer.parseInt(m.group(2).replace(",", "")));
 			}
-			// The points server answers with the clan points, so its reply posts the line.
-			if (!sendPoints(id, name, stack.getQuantity(), source, line) && line.isBingo())
+			catch (NumberFormatException e)
 			{
-				dropChat.add(line.text(0));
+				return null;
 			}
 		}
+		return new BroadcastLoot(m.group(3).trim(), quantity);
 	}
 
 	private String myName()
@@ -527,7 +609,7 @@ public class SyndicateBingoPlugin extends Plugin
 	/** Drop points: report a valuable item to the points server, which awards the points. False if not sent. */
 	private boolean sendPoints(int id, String name, int quantity, String source, DropLine line)
 	{
-		long value = (long) itemManager.getItemPrice(id) * quantity;
+		long value = id > 0 ? (long) itemManager.getItemPrice(id) * quantity : 0;
 		boolean fixed = PointsSender.isFixedItem(name);
 		PointsSender.Link link = pointsLink();
 		if (link == null || (!fixed && (value <= 0 || value < link.getMinValue())))
@@ -564,10 +646,16 @@ public class SyndicateBingoPlugin extends Plugin
 		if (event.getType() == ChatMessageType.CLAN_MESSAGE)
 		{
 			// The game's own broadcasts (never what members type), and only the one about this player.
-			String pet = petFromBroadcast(Text.removeTags(event.getMessage()), myName());
+			String text = Text.removeTags(event.getMessage());
+			String pet = petFromBroadcast(text, myName());
 			if (pet != null && !petJustHandled())
 			{
 				petNamed(pet);
+			}
+			BroadcastLoot loot = pet == null && lootTrackerOff() ? lootFromBroadcast(text, myName()) : null;
+			if (loot != null)
+			{
+				pendingBroadcasts.add(loot);
 			}
 			return;
 		}
@@ -791,6 +879,16 @@ public class SyndicateBingoPlugin extends Plugin
 			}
 		}
 
+		for (Iterator<BroadcastLoot> it = pendingBroadcasts.iterator(); it.hasNext(); )
+		{
+			BroadcastLoot loot = it.next();
+			if (--loot.wait <= 0)
+			{
+				it.remove();
+				broadcastLoot(loot);
+			}
+		}
+
 		if (screenshotIn > 0)
 		{
 			screenshotIn--;
@@ -814,7 +912,7 @@ public class SyndicateBingoPlugin extends Plugin
 			return true;
 		});
 
-		for (Map<String, Integer> recent : List.of(recentLoot, recentCollog))
+		for (Map<String, Integer> recent : List.of(recentLoot, recentCollog, recentAnyLoot))
 		{
 			for (Iterator<Map.Entry<String, Integer>> it = recent.entrySet().iterator(); it.hasNext(); )
 			{
